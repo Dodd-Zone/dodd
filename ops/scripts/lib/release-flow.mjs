@@ -497,7 +497,7 @@ export function releasePrBody({ version, releaseCommit, rows, commits = [], note
     `- [ ] Test it on staging${stagingCommand ? `: \`${stagingCommand}\`` : ''}, then the pages and jobs this release touches.`,
     `- [ ] Hold merges into \`${STAGE}\` until this PR is merged and \`--finish\` ran: a merge into \`${STAGE}\` now adds unreviewed commits to this PR (and \`--finish\` then refuses, or cannot fast-forward \`${STAGE}\`).`,
     '- [ ] Approve, then merge with **Create a merge commit** (not squash or rebase: `main` keeps the reviewed commits, and `--finish` checks for the merge).',
-    `- [ ] After the merge: \`node ops/scripts/release.mjs ${version} --finish\` (tags the merge, makes the GitHub release, fast-forwards \`${STAGE}\` to \`${MAIN}\`). See the account selection instructions in docs/shipping.md if you need a local override.`,
+    `- [ ] After the merge: \`node ops/scripts/release.mjs ${version} --finish\` (tags the merge, makes a draft of the GitHub release, fast-forwards \`${STAGE}\` to \`${MAIN}\`, and waits until the files are built and the release is published). See the account selection instructions in docs/shipping.md if you need a local override.`,
   );
   return `${lines.join('\n')}\n`;
 }

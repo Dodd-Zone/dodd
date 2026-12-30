@@ -3,7 +3,7 @@
 // docs/shipping.md, "Releasing", has the flow; lib/release-flow.mjs the checks.
 //
 //   node ops/scripts/release.mjs <version> --prepare [--ws <workspace>] [--installed-core <folder>] [--staging <folder>] [--candidate-ref <ref>] [--gh-user <login>] [--dry-run] [--no-smoke] [--ci-timeout <minutes>]
-//   node ops/scripts/release.mjs <version> --finish  [--accept-skipped <check,...>] [--gh-user <login>] [--dry-run] [--bundle <dir>] [--ci-timeout <minutes>]
+//   node ops/scripts/release.mjs <version> --finish  [--accept-skipped <check,...>] [--gh-user <login>] [--dry-run] [--bundle <dir>] [--ci-timeout <minutes>] [--release-timeout <minutes>]
 //   both also take --dir <checkout> (default: this script's), --remote <name> (default
 //   origin) and --repo <owner/name> (default: read from the remote's URL)
 //
@@ -58,15 +58,18 @@
 //   did not run, unless --accept-skipped names it (doctor, upgrade-plan, smoke, packs;
 //   several with commas). A text that does not say, from an older release.mjs, counts
 //   as all four. Then tags it v<version> (annotated, the changelog section), pushes the tag, makes
-//   the GitHub release ("Dodd <version>", marked Latest; edited when it exists;
-//   its notes are the short summary lib/release-notes.mjs builds from the section
+//   a draft of the GitHub release ("Dodd <version>"; edited when it exists, left alone when it
+//   is published; its notes are the short summary lib/release-notes.mjs builds from the section
 //   and the PRs merged since the previous tag, previewed in the release PR),
 //   and fast-forwards origin/stage to main. When stage moved on meanwhile it
-//   says how to bring main into stage instead and exits 1 (the tag and the
-//   GitHub release are done by then). When the workspace sets release.publishRepos,
-//   it then runs publish-release.mjs for each (a history-free snapshot of the
-//   release, docs/shipping.md "Publishing to a release repo"); a failure is
-//   reported at the end like the GitHub release and never undoes the tag
+//   says how to bring main into stage instead and exits 1 at the end. The tag starts
+//   .github/workflows/release-artifacts.yml, which builds and tests the files, puts them into
+//   the draft and publishes it as its last step. --finish waits for that (--release-timeout,
+//   60 minutes). If the release does not come out, it says what stands, which job is red and how
+//   to go on, and exits 1; the same command then goes on from there. When the workspace sets
+//   release.publishRepos, it runs publish-release.mjs for each (a history-free snapshot of the
+//   release, docs/shipping.md "Publishing to a release repo") once the release is out; a
+//   failure is reported at the end and never undoes the tag
 //   (--no-publish skips it). --bundle <dir> also writes
 //   <dir>/dodd-core-<version>.bundle and UPGRADE.md, for a PC that cannot reach
 //   the remote (upgrade.mjs --from <bundle>).
@@ -89,7 +92,7 @@ import { assembleRelease, listFragments } from './lib/changelog-fragments.mjs';
 import { TEMPLATE_FILE, UNRELEASED_FILE, collectUpgradeNotes, compareVersions, cutRelease, freshUnreleased, localDate, parseVersion, pointerBlock, releaseFile, sections, sectionsBetween, stampRelease, stepsProblem, stepsShapeWarnings, upgradeNotes, upgradeSteps, withPointer } from './lib/changelog.mjs';
 import { CI_FILE, ciCommands, parseCiCommands, runCiCommand } from './lib/ci-commands.mjs';
 import { runGh } from './lib/gh.mjs';
-import { publishGithubRelease, releaseGhAccount, releaseGhEnv } from './lib/gh-release.mjs';
+import { RELEASE_WORKFLOW_FILE, draftGithubRelease, releaseGhAccount, releaseGhEnv, releaseStandLines, waitForRelease } from './lib/gh-release.mjs';
 import { pluginSinceRelease } from './lib/plugin-drift.mjs';
 import { previousTag, releaseNotes, releasePrs } from './lib/release-notes.mjs';
 import { releasePackEvidence } from './lib/release-packs.mjs';
@@ -117,15 +120,15 @@ const fail = (msg) => {
   process.exit(2);
 };
 const step = (t) => console.log(`\n== ${t}`);
-const USAGE = 'usage: release.mjs <version> --prepare|--finish [--ws <workspace>] [--installed-core <folder>] [--staging <folder>] [--accept-skipped <check,...>] [--candidate-ref <ref>] [--gh-user <login>] [--session <id>] [--dry-run] [--no-smoke] [--no-publish] [--bundle <dir>] [--ci-timeout <minutes>] [--dir <checkout>] [--remote <name>] [--repo <owner/name>]';
+const USAGE = 'usage: release.mjs <version> --prepare|--finish [--ws <workspace>] [--installed-core <folder>] [--staging <folder>] [--accept-skipped <check,...>] [--candidate-ref <ref>] [--gh-user <login>] [--session <id>] [--dry-run] [--no-smoke] [--no-publish] [--bundle <dir>] [--ci-timeout <minutes>] [--release-timeout <minutes>] [--dir <checkout>] [--remote <name>] [--repo <owner/name>]';
 
-for (const n of ['--gh-user', '--dir', '--remote', '--repo', '--bundle', '--ci-timeout', '--session', '--ws', '--candidate-ref', '--installed-core', '--staging', '--accept-skipped']) if (flag(n) && !opt(n)) fail(`${n} needs a value`);
+for (const n of ['--gh-user', '--dir', '--remote', '--repo', '--bundle', '--ci-timeout', '--release-timeout', '--session', '--ws', '--candidate-ref', '--installed-core', '--staging', '--accept-skipped']) if (flag(n) && !opt(n)) fail(`${n} needs a value`);
 const version = argv.find((a) => parseVersion(a)) || fail(USAGE);
 const PREPARE = flag('--prepare');
 const FINISH = flag('--finish');
 if (PREPARE && FINISH) fail('pass --prepare or --finish, not both');
 if (!PREPARE && ['--ws', '--candidate-ref', '--installed-core', '--staging'].some(flag)) fail('--ws, --installed-core, --staging and --candidate-ref go with --prepare');
-if (!FINISH && flag('--accept-skipped')) fail('--accept-skipped goes with --finish');
+for (const n of ['--accept-skipped', '--release-timeout']) if (!FINISH && flag(n)) fail(`${n} goes with --finish`);
 const accepted = argv.flatMap((a, i) => (a === '--accept-skipped' ? (argv[i + 1] ?? '').split(',') : [])).map((x) => x.trim()).filter(Boolean);
 for (const id of accepted) if (!Object.hasOwn(INSTALL_CHECKS, id)) fail(`--accept-skipped ${id}: there is no such check. The checks are ${Object.keys(INSTALL_CHECKS).join(', ')}`);
 if (!PREPARE && !FINISH) {
@@ -134,7 +137,7 @@ if (!PREPARE && !FINISH) {
     `  1. in a checkout of ${STAGE}:  node ops/scripts/release.mjs ${version} --prepare --dry-run, then without --dry-run`,
     `     (commits "Release ${version}" on ${STAGE}, waits for CI, opens the PR "Release ${version}" into ${MAIN} with the evidence)`,
     `  2. the maintainer reviews, tests on staging and merges the PR with a merge commit`,
-    `  3. node ops/scripts/release.mjs ${version} --finish  (tags the merge, makes the GitHub release, fast-forwards ${STAGE})`,
+    `  3. node ops/scripts/release.mjs ${version} --finish  (tags the merge, makes a draft of the GitHub release, fast-forwards ${STAGE}, waits until the draft is built and published)`,
   ].join('\n'));
   process.exit(2);
 }
@@ -150,6 +153,7 @@ const pollMs = Number(process.env.DODD_RELEASE_POLL_MS) || 20_000;
 // Another port only for the self-test: the real one may be in use beside it.
 const smokePort = Number(process.env.DODD_RELEASE_SMOKE_PORT) || STAGING_PORT;
 const ciTimeoutMs = (Number(opt('--ci-timeout')) || 45) * 60_000;
+const releaseTimeoutMs = (Number(opt('--release-timeout')) || 60) * 60_000;
 
 if (g.try('rev-parse', '--show-toplevel') === null) fail(`${DIR} is not a git checkout`);
 if (!g.run('remote').split('\n').includes(REMOTE)) fail(`no "${REMOTE}" remote in ${DIR}`);
@@ -884,6 +888,7 @@ async function finish() {
   requireNamedSkips(m.sha);
   const localTag = g.try('rev-parse', '--verify', '--quiet', `refs/tags/v${version}^{commit}`);
   if (localTag && localTag !== m.sha) fail(`tag v${version} exists and points at ${localTag.slice(0, 7)}, not the merge ${short}`);
+  requireTagWorkflow(m.sha, short);
   const changelog = g.run('show', `${m.sha}:CHANGELOG.md`);
   const section = sections(changelog).find((s) => s.version === version && !s.unreleased);
   if (!section) fail(`CHANGELOG.md at ${short} has no "## ${version}" section`);
@@ -912,16 +917,18 @@ async function finish() {
   if (!early) console.log(`  CI passed${ci.runs?.[0]?.url ? ` (${ci.runs[0].url})` : ''}`);
 
   const stageTip = g.try('rev-parse', stageRef);
-  const stageFf = stageTip === m.sha ? 'level' : stageTip && isAncestor(stageTip, m.sha) ? 'ff' : 'moved';
+  // `contains`: an earlier --finish moved it up already, and more was merged since.
+  const stageFf = stageTip === m.sha ? 'level' : stageTip && isAncestor(m.sha, stageTip) ? 'contains' : stageTip && isAncestor(stageTip, m.sha) ? 'ff' : 'moved';
 
   if (DRY) {
     step('Dry run: stopping before any change');
     console.log(`  would ${localTag ? 'reuse the tag' : 'tag'} v${version} on ${short} and push it to ${REMOTE},`);
-    const plan = publishGithubRelease({ repo, version, title: `Dodd ${version}`, notes, user: account.user, dryRun: true });
-    console.log(`  make the GitHub release (or edit it if it exists):\n    ${plan.command}`);
+    const plan = draftGithubRelease({ repo, version, title: `Dodd ${version}`, notes, user: account.user, dryRun: true });
+    console.log(`  make a draft of the GitHub release (or edit it if it exists):\n    ${plan.command}`);
     console.log(`  with these notes:\n${notes.trimEnd().split('\n').map((l) => `    ${l}`).join('\n')}`);
-    console.log(stageFf === 'level' ? `  ${stageRef} is already at ${short}.` : stageFf === 'ff' ? `  fast-forward ${stageRef} to ${short}.` : `  NOT fast-forward ${stageRef}: it has commits that ${MAIN} does not (it would say how to merge ${MAIN} into ${STAGE}).`);
-    if (publishTargets().length) console.log(`  publish a history-free snapshot of v${version} to the release repo(s) (publish-release.mjs, after the tag exists).`);
+    console.log(stageFf === 'level' || stageFf === 'contains' ? `  ${stageRef} ${stageFf === 'level' ? 'is already at' : 'already contains'} ${short}.` : stageFf === 'ff' ? `  fast-forward ${stageRef} to ${short}.` : `  NOT fast-forward ${stageRef}: it has commits that ${MAIN} does not (it would say how to merge ${MAIN} into ${STAGE}).`);
+    console.log(`  wait up to ${releaseTimeoutMs / 60_000} min for ${RELEASE_WORKFLOW_FILE}, which the tag starts: it builds and tests the files, puts them into the draft and publishes it.`);
+    if (publishTargets().length) console.log(`  publish a history-free snapshot of v${version} to the release repo(s) (publish-release.mjs, once the release is out).`);
     if (opt('--bundle')) console.log(`  write the bundle and UPGRADE.md into ${path.resolve(opt('--bundle'))}.`);
     const holder = LOCK ? readLock(LOCK) : null;
     console.log(!LOCK ? '  (no workspace found: no local release lock to remove)' : !holder ? '  the local release lock is free.' : holder.version === version ? `  remove the local release lock (${describeReleaseLock(holder)}) and tell sibling sessions merges are open again.` : `  leave the local release lock alone: it is ${describeReleaseLock(holder)}.`);
@@ -944,22 +951,14 @@ async function finish() {
 
   // The tag is pushed whatever happens below: failures are reported at the end.
   const problems = [];
-  const ghRelease = publishGithubRelease({ repo, version, title: `Dodd ${version}`, notes, user: account.user, env: ghEnv });
-  if (ghRelease.ok) console.log(`  GitHub release v${version} ${ghRelease.action === 'edit' ? 'updated (it existed)' : 'created'}, marked Latest`);
-  else problems.push(`the GitHub release failed (${ghRelease.error}). Make it by hand (the notes file is kept for this):\n  ${ghRelease.command}\nIf the release exists by then, use "gh release edit" with the same arguments.`);
-
-  // Release-only repos (release.publishRepos): a snapshot of this release. Its own script, so its failure
-  // is reported like the GitHub release's and never undoes the tag.
-  let snapshots = flag('--no-publish') ? 'skipped by --no-publish' : 'skipped without targets';
-  if (publishTargets().length) {
-    step('Publish to the release repo(s)');
-    const pub = spawnSync(process.execPath, [path.join(SELF, 'ops', 'scripts', 'publish-release.mjs'), version, '--dir', DIR, '--remote', REMOTE, ...publishArgs()], { stdio: 'inherit' });
-    snapshots = pub.status === 0 ? 'published' : 'failed';
-    if (pub.status !== 0) problems.push(`publishing to the release repo failed (see above). The tag is not affected: rerun node ops/scripts/publish-release.mjs ${version}`);
-  }
+  const ghRelease = draftGithubRelease({ repo, version, title: `Dodd ${version}`, notes, user: account.user, env: ghEnv });
+  if (ghRelease.action === 'published') console.log(`  the GitHub release v${version} is published already: left as it is`);
+  else if (ghRelease.ok) console.log(`  draft of the GitHub release v${version} ${ghRelease.action === 'edit' ? 'updated (it existed)' : 'created'}; only maintainers see it`);
+  else problems.push(`the draft of the GitHub release failed (${ghRelease.error}), so nothing can be published yet. The build runs all the same. Run this again: ${resumeCommand()}\n  Or make the draft by hand (the notes file is kept for this):\n  ${ghRelease.command}`);
 
   step(`Fast-forward ${STAGE} to ${MAIN}`);
   if (stageFf === 'level') console.log(`  ${stageRef} is already at ${short}`);
+  else if (stageFf === 'contains') console.log(`  ${stageRef} already contains ${short}`);
   else if (stageFf === 'ff') {
     // No force: if stage moved since the check, git refuses the push.
     const r = spawnSync('git', ['push', '--quiet', REMOTE, `${m.sha}:refs/heads/${STAGE}`], { cwd: DIR, encoding: 'utf8' });
@@ -996,13 +995,53 @@ async function finish() {
     console.log(`  bundle: ${bundle} (verified), notes: ${path.join(dir, 'UPGRADE.md')}`);
   }
 
-  endTiming(`${problems.length ? 'failed' : 'completed'} (tag ${localTag ? 'reused' : 'created'}, snapshots ${snapshots})`);
+  step('Build, test and publish');
+  let out = { state: 'nodraft' };
+  if (ghRelease.ok) out = waitForRelease({ repo, version, env: ghEnv, timeoutMs: releaseTimeoutMs, intervalMs: pollMs, log: console.log });
+  const published = out.state === 'published';
+  if (published) console.log(`  v${version} is published${out.mac ? '' : ', WITHOUT files for Macs'}: ${out.url}`);
+  else {
+    console.log('  not published');
+    // The draft's own failure says all of this already.
+    if (ghRelease.ok) problems.push(releaseStandLines({ result: out, repo, version, commit: m.sha, resume: resumeCommand(), gh: `${ghAs}gh` }).join('\n    '));
+  }
+
+  // Release-only repos (release.publishRepos): a snapshot of this release, once it is out. Its own script, so
+  // its failure is reported at the end and never undoes the tag.
+  let snapshots = flag('--no-publish') ? 'skipped by --no-publish' : 'skipped without targets';
+  if (publishTargets().length && !published) snapshots = 'waiting for the release';
+  else if (publishTargets().length) {
+    step('Publish to the release repo(s)');
+    const pub = spawnSync(process.execPath, [path.join(SELF, 'ops', 'scripts', 'publish-release.mjs'), version, '--dir', DIR, '--remote', REMOTE, ...publishArgs()], { stdio: 'inherit' });
+    snapshots = pub.status === 0 ? 'published' : 'failed';
+    if (pub.status !== 0) problems.push(`publishing to the release repo failed (see above). The release is not affected: rerun node ops/scripts/publish-release.mjs ${version}`);
+  }
+
+  endTiming(`${problems.length ? 'failed' : 'completed'} (tag ${localTag ? 'reused' : 'created'}, release ${published ? 'published' : 'not published'}, snapshots ${snapshots})`);
   if (problems.length) {
-    console.error(`\nrelease: v${version} is tagged and pushed, but:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
+    console.error(`\nrelease: v${version} is tagged and pushed${published ? ' and the release is out' : ''}, but:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
     process.exitCode = 1;
     return;
   }
   console.log(`\nDone: v${version}. Update local checkouts with git pull --ff-only; prod: Update now on System > Versions and updates, or node ops/scripts/upgrade.mjs --ws <workspace> --check, then upgrade.mjs --ws <workspace>.`);
+}
+
+/** The command that goes on where this --finish stopped. */
+function resumeCommand() {
+  const kept = ['--dir', '--remote', '--repo', '--release-timeout', '--ci-timeout', '--bundle'].filter(opt).map((n) => ` ${n} ${/\s/.test(opt(n)) ? `"${opt(n)}"` : opt(n)}`);
+  const more = [accepted.length ? ` --accept-skipped ${accepted.join(',')}` : '', flag('--no-publish') ? ' --no-publish' : '', ...kept].join('');
+  return `node ops/scripts/release.mjs ${version} --finish${ghUserArg}${more}`;
+}
+
+/** Stop --finish before the tag when the merged release has a workflow that does not start on it: the draft would stay a draft. */
+function requireTagWorkflow(sha, short) {
+  let tags;
+  try {
+    tags = yamlLib(SELF).parse(g.try('show', `${sha}:.github/workflows/${RELEASE_WORKFLOW_FILE}`) ?? '')?.on?.push?.tags;
+  } catch {
+    /* not readable: no trigger */
+  }
+  if (!tags?.length) fail(`${RELEASE_WORKFLOW_FILE} at ${short} does not start on a tag, so nothing would build and publish this release. Nothing was changed. Run --finish with the release.mjs of that commit: git switch --detach ${short}, then pnpm install --frozen-lockfile`);
 }
 
 /** Stop --finish while the release PR names a check of the install that did not run and --accept-skipped does not. */
@@ -1046,7 +1085,7 @@ function finishLock() {
       releaseLock(LOCK);
       console.log('  removed the local release lock');
     }
-    notice('release.done', { version }, `Core ${version} of ${repo} is released; merges into ${STAGE} are open again.`);
+    notice('release.done', { version }, `Core ${version} of ${repo} is tagged; merges into ${STAGE} are open again. The release comes out when its files are built and tested.`);
   } catch (e) {
     console.log(`  note: could not remove the release lock (${e.message}): ${LOCK}`);
   }

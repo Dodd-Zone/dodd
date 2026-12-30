@@ -243,9 +243,12 @@ node ops/scripts/release.mjs <version> --finish
 - **A check that did not run** stands at the top of the output and of the pull request, with the reason. Put it right and run `--prepare` again: that
   writes the text anew. Nothing installed, or no packs, is no such check.
 - **Pack compatibility** in its output lists each installed pack: compatible, incompatible, or not checked with the reason.
-- **`--finish`** checks the merge and its CI, tags it, makes the GitHub release and opens `stage` again. That starts the release workflow. When the same content
-  has passed the full CI already, it doesn't wait for the run on the merge and prints its address: look at it when it ends. If it turns red, the release is out
-  already, and the repair is the next patch version.
+- **`--finish`** checks the merge and its CI, tags it, makes a draft of the GitHub release and opens `stage` again. The tag starts the
+  [release workflow](#release-artifacts), which publishes the draft as its last step. `--finish` waits for that, 60 minutes or `--release-timeout <minutes>`.
+- **If the release doesn't come out in that time,** `--finish` says what stands (the tag, the draft, which job is red or still waits) and how to go on. Run the
+  same command again after the repair: it goes on from there, and leaves a published release as it is.
+- **CI on the merge:** when the same content has passed the full CI already, `--finish` doesn't wait for the run on the merge and prints its address: look at it
+  when it ends. If it turns red, the repair is the next patch version.
 - **`--finish` refuses while a check did not run.** When you looked at it yourself, name it: `--accept-skipped smoke`, or several with commas.
 - **A pull request from an older release script** does not say which checks ran. Before the merge, run `--prepare` again. After it, read its table
   "Evidence" and finish with `--accept-skipped doctor,upgrade-plan,smoke,packs`.
@@ -255,7 +258,8 @@ node ops/scripts/release.mjs <version> --finish
 
 ## Release artifacts
 
-Each release has the core ready to run for `win32-x64`, `linux-x64` and, when a runner was free, for Macs: `darwin-arm64` (Apple silicon) and `darwin-x64` (Intel):
+Each release has the core ready to run for `win32-x64`, `linux-x64` and Macs, `darwin-arm64` (Apple silicon) and `darwin-x64` (Intel). If it was published
+without files for Macs, its text says so:
 
 | File | What it is |
 | --- | --- |
@@ -264,9 +268,21 @@ Each release has the core ready to run for `win32-x64`, `linux-x64` and, when a 
 | `SHA256SUMS` | The sums of all files |
 | An attestation per file | Proof that this workflow built it from this tag; GitHub keeps it |
 
-`.github/workflows/release-artifacts.yml` builds, tests, attests and uploads them, 10 to 30 minutes after the release, or later when a build waits
-for a Mac: the upload waits for all four. If a runner failed, use **Re-run
-failed jobs** within 7 days. If the scripts failed, release the next patch.
+The tag starts `.github/workflows/release-artifacts.yml`. It builds and tests on each system, attests the files, puts them into the draft and publishes it, 10
+to 30 minutes after the tag, or later when a build waits for a Mac. Until then only maintainers see the release. A clone that updates with Git takes the tag
+as soon as it is on `main`: it needs no files.
+
+| What happened | What to do |
+| --- | --- |
+| A runner failed, or a Mac never came | **Re-run failed jobs** on that run, within 7 days. The jobs that passed are not built again |
+| A build failed while a Mac's job still waits | That run can't publish any more. **Cancel workflow**, and when it has ended **Re-run failed jobs** |
+| The run is older than 7 days, so its files are gone | Actions > release-artifacts > **Run workflow**, "Use workflow from" the tag, `publish`. It builds all again |
+| No Mac comes at all | Actions > release-artifacts > **Run workflow**, "Use workflow from" the tag, `publish without Mac`. The release text then says so |
+| The code or the scripts failed | Delete the draft and release the next patch. The tag stays |
+| The run was stopped before its last step | **Re-run failed jobs**: nothing is public yet |
+
+The workflow publishes only a tag whose commit is on `main` and that has exactly one draft. It never changes a release that is out: a second run ends without
+doing anything, so files for Macs can't be added later. Run by hand with `dry run`, it builds and tests and publishes nothing.
 
 Build and check one yourself, on the platform it is for:
 

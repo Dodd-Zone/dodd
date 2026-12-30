@@ -67,6 +67,9 @@ try {
     import fs from 'node:fs';
     const args = process.argv.slice(2), file = (n) => new URL(n, import.meta.url);
     const out = (x) => { console.log(typeof x === 'string' ? x : JSON.stringify(x)); process.exit(0); };
+    if (args.includes('release-artifacts.yml')) out([]);
+    if (args[0] === 'release' && args[1] === 'create') { fs.writeFileSync(file('released'), ''); out('u'); }
+    if (args[0] === 'release' && args[1] === 'view' && fs.existsSync(file('released'))) out({ isDraft: false, url: 'u', assets: [{ name: 'SHA256SUMS' }] });
     if (args[0] === 'run') out([{ name: 'ci', status: 'completed', conclusion: 'success', event: 'push' }]);
     if (args.includes('merged')) { if (process.env.STUB_GH_DOWN) { console.error('gh is down'); process.exit(1); } out(fs.existsSync(file('merged.json')) ? fs.readFileSync(file('merged.json'), 'utf8') : []); }
     if (args.includes('--body-file')) { fs.copyFileSync(args[args.indexOf('--body-file') + 1], file('body.md')); out('https://example.test/pull/9'); }
@@ -83,6 +86,7 @@ try {
   put(path.join(seed, 'CHANGELOG.md'), '# Changelog\n\n## Unreleased\n\n- New feature.\n\n## 1.0.0 (2026-01-01)\n\n- First.\n');
   put(path.join(seed, 'changelog/unreleased.md'), '# Dodd core, unreleased\n\n## Upgrade steps\n\n- **After:** restart.\n');
   put(path.join(seed, '.github/workflows/ci.yml'), '      - run: node --version\n');
+  put(path.join(seed, '.github/workflows/release-artifacts.yml'), "on:\n  push:\n    tags: ['v*']\n");
   put(path.join(seed, '.gitignore'), 'node_modules/\n');
   put(path.join(seed, 'ops/scripts/doctor.mjs'), `import fs from 'node:fs'; import path from 'node:path';
     const ws = process.argv[process.argv.indexOf('--ws') + 1], says = path.join(ws, 'doctor-says.txt');

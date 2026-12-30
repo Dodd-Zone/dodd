@@ -3,30 +3,31 @@ name: release-artifacts
 # Builds, checks and publishes the core's release artifacts (docs/shipping.md,
 # "Release artifacts" and "The release workflow").
 #
-# release: published, which `release.mjs --finish` triggers when it makes the GitHub
-# release. `tag` settles the tag and its commit once (a release tag must be on main, at
-# the release event's commit; later jobs accept only that commit). Then, for each
-# platform (win32-x64, linux-x64, darwin-arm64, darwin-x64; Node 24), `build` builds the artifact
-# from the tag (build-artifact.mjs) and checks it the way an install reads it:
-# SHA256SUMS lines, extract into another folder, the tag, links, every file against the
-# manifest, the MCP smoke (artifact-check.mjs). It then starts the extracted artifact
-# and checks health, every page and doctor's integrity row (its own core-only-smoke.mjs
-# --core). `sums` takes exactly the expected files from each platform and combines
-# SHA256SUMS. `publish` checks that it has exactly those files and SHA256SUMS, attests
-# the assets (Sigstore build provenance) and uploads them to the release, SHA256SUMS last.
-# win32-x64 and linux-x64 are required: a failure in either means no upload (on a re-run,
-# sums may take that platform's file from an earlier attempt of the same tag). The two for
-# macOS are optional, because GitHub's macOS runners are often unavailable: when a build fails
-# or never gets a runner, the release ships without it, with a warning. Re-running that
-# build job, or all jobs, on that run later adds it: sums and publish run again, and
-# --clobber replaces SHA256SUMS. GitHub ends macos-15-intel on
-# November 29, 2027 (longer waits from August 2; actions/runner-images#15456): move darwin-x64 to
-# a newer Intel runner before, or take it out.
+# push of a tag v<X.Y.Z>, which `release.mjs --finish` does right before it makes a draft of the
+# GitHub release. `tag` settles the tag and its commit once (it must be on main, at the
+# commit the run started for; later jobs accept only that commit). Then, for each platform
+# (win32-x64 and linux-x64 in `build`, darwin-arm64 and darwin-x64 in `mac`; Node 24), a job
+# builds the artifact from the tag (build-artifact.mjs) and checks it the way an install reads
+# it: SHA256SUMS lines, extract into another folder, the tag, links, every file against the
+# manifest, the MCP smoke (artifact-check.mjs). It then starts the extracted artifact and checks
+# health, every page and doctor's integrity row (its own core-only-smoke.mjs --core). `sums`
+# takes exactly the expected files from each platform and combines SHA256SUMS. `publish` checks
+# that it has exactly those files, attests them (Sigstore build provenance), uploads them to the
+# draft, compares what GitHub then has with SHA256SUMS, and publishes the draft as its last step.
 #
-# workflow_dispatch and pull_request: a dry run of the same jobs but `publish` (no
-# attestation, no upload; artifact names start with dryrun-). With `tag` empty (always,
-# for a pull request) it builds the run's own commit, tagged in each runner only as
-# v<package.json version>, so a branch's scripts are tried before a release. A given
+# Until that step nobody but the maintainers sees the release. Every platform must be there: when
+# one fails, nothing is published, and "Re-run failed jobs" on that run goes on from there (within
+# 7 days, while the other platforms' files are kept). A Mac's job can wait long for a runner, and
+# GitHub ends it after a day; repeat it alone, or start this workflow by hand ON THE TAG with
+# `what: publish without Mac` (it may run beside the one that waits). The release text then says
+# that it has no files for Macs. A published release is never changed: a second run finds it and
+# stops, green. GitHub ends macos-15-intel on November 29, 2027 (longer waits from August 2;
+# actions/runner-images#15456): move darwin-x64 to a newer Intel runner before, or take it out.
+#
+# workflow_dispatch with `what: dry run`, and pull_request: the same jobs but `publish` (no
+# attestation, no upload; artifact names start with dryrun-; a missing Mac is only a warning).
+# With `tag` empty (always, for a pull request) it builds the run's own commit, tagged in each
+# runner only as v<package.json version>, so a branch's scripts are tried before a release. A given
 # tag that is not on main gets a warning. A pull request runs it only when it changes
 # this file or the scripts it runs; a manual run: Actions > release-artifacts > Run
 # workflow, or `gh workflow run release-artifacts.yml --ref <branch>`.
@@ -37,8 +38,8 @@ name: release-artifacts
 # no caches. No secrets. Workflow values reach the shell through env:, never
 # interpolated into run:.
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
     paths:
       - .github/workflows/release-artifacts.yml
@@ -48,21 +49,29 @@ on:
       - ops/scripts/core-only-smoke.mjs
   workflow_dispatch:
     inputs:
+      what:
+        description: A dry run, or publish the draft of the tag chosen above ("Use workflow from")
+        type: choice
+        options: [dry run, publish, publish without Mac]
+        default: dry run
       tag:
-        description: Existing tag to build (v<X.Y.Z>). Empty builds this ref as v<package.json version>, locally only. A dry run either way.
+        description: For a dry run, an existing tag to build (v<X.Y.Z>). Empty builds this ref as v<package.json version>, locally only.
         type: string
         default: ''
 
 permissions: {}
 
+# Runs of one tag may build side by side (one without the Mac, while another waits for it);
+# only their `publish` jobs wait for each other.
 concurrency:
-  group: release-artifacts-${{ github.event.release.tag_name || github.ref }}
+  group: release-artifacts-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Which tag and commit, once for every job. A release (or a given tag) must exist; a
-  # release tag must be on main (docs/shipping.md, "Releasing", S-15), and its commit must
-  # be the release event's. The remote branch is named in full: with every tag fetched, a
+  # Which tag and commit, once for every job, and whether this run publishes. A tag must exist; to
+  # be published it must be on main (docs/shipping.md, "Releasing", S-15), and its commit must
+  # be the one this run started for. By hand, only a run started on the tag itself publishes: the
+  # attestation names the ref of the run, and installs accept only the tag's. The remote branch is named in full: with every tag fetched, a
   # tag called `origin/main` would shadow a bare name. Every later job builds or accepts
   # only this commit, so a tag moved after this check (then "Re-run failed jobs") fails.
   tag:
@@ -75,6 +84,8 @@ jobs:
       version: ${{ steps.tag.outputs.version }}
       commit: ${{ steps.tag.outputs.commit }}
       local: ${{ steps.tag.outputs.local }}
+      publish: ${{ steps.tag.outputs.publish }}
+      mac: ${{ steps.tag.outputs.mac }}
       prefix: ${{ steps.tag.outputs.prefix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,14 +100,27 @@ jobs:
         id: tag
         env:
           EVENT: ${{ github.event_name }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          WHAT: ${{ inputs.what }}
+          REF: ${{ github.ref }}
           INPUT_TAG: ${{ inputs.tag }}
           EVENT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           local=false
-          if [ "$EVENT" = release ]; then
-            tag="$RELEASE_TAG"
+          publish=false
+          mac=true
+          case "$EVENT/$WHAT" in
+            push/*|workflow_dispatch/publish) publish=true ;;
+            "workflow_dispatch/publish without Mac") publish=true; mac=false ;;
+            "workflow_dispatch/dry run"|pull_request/*) ;;
+            *) echo "::error::this workflow does not know what to do for: $EVENT/$WHAT"; exit 1 ;;
+          esac
+          if [ "$publish" = true ]; then
+            if [[ "$REF" != refs/tags/* ]] || [ -n "$INPUT_TAG" ]; then
+              echo "::error::to publish, start this workflow on the tag itself (Use workflow from: the tag, or --ref v<X.Y.Z>) and leave tag empty; this run is on $REF"
+              exit 1
+            fi
+            tag="${REF#refs/tags/}"
           elif [ -n "$INPUT_TAG" ]; then
             tag="$INPUT_TAG"
           else
@@ -115,8 +139,8 @@ jobs:
               echo "::error::no tag $tag"
               exit 1
             fi
-            if [ "$EVENT" = release ] && [ "$commit" != "$EVENT_SHA" ]; then
-              echo "::error::$tag is at $commit now, not at the release event's commit $EVENT_SHA: it moved"
+            if [ "$publish" = true ] && [ "$commit" != "$EVENT_SHA" ]; then
+              echo "::error::$tag is at $commit now, not at $EVENT_SHA, the commit this run started for: it moved"
               exit 1
             fi
             if ! git show-ref --verify --quiet refs/remotes/origin/main; then
@@ -124,20 +148,22 @@ jobs:
               exit 1
             fi
             if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
-              if [ "$EVENT" = release ]; then
-                echo "::error::$tag is not on main: no artifacts for it"
+              if [ "$publish" = true ]; then
+                echo "::error::$tag is not on main: it is no release, nothing is published"
                 exit 1
               fi
-              echo "::warning::$tag is not on main: a release of it would get no artifacts"
+              echo "::warning::$tag is not on main: it could not be published"
             fi
           fi
           prefix=dryrun-
-          if [ "$EVENT" = release ]; then prefix=; fi
+          if [ "$publish" = true ]; then prefix=; fi
           {
             echo "tag=$tag"
             echo "version=${tag#v}"
             echo "commit=$commit"
             echo "local=$local"
+            echo "publish=$publish"
+            echo "mac=$mac"
             echo "prefix=$prefix"
           } >> "$GITHUB_OUTPUT"
 
@@ -150,31 +176,22 @@ jobs:
         include:
           - platform: win32-x64
             os: windows-latest
-            optional: false
           - platform: linux-x64
             os: ubuntu-latest
-            optional: false
-          - platform: darwin-arm64
-            os: macos-latest
-            optional: true
-          - platform: darwin-x64
-            os: macos-15-intel
-            optional: true
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.optional }}
-    timeout-minutes: 30 # a build takes 2 to 7; the upload waits for all of them
+    timeout-minutes: 30 # a build takes 2 to 7
     permissions:
       contents: read
-    defaults:
+    defaults: &build-defaults
       run:
         shell: bash
-    env:
+    env: &build-env
       DODD_NO_BROWSER: '1'
       NEXT_TELEMETRY_DISABLED: '1'
       TAG: ${{ needs.tag.outputs.tag }}
       VERSION: ${{ needs.tag.outputs.version }}
       PLATFORM: ${{ matrix.platform }}
-    steps:
+    steps: &build-steps
       # The whole history and the tags: build-artifact.mjs exports the tag with git archive.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -219,15 +236,39 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+  # The same for the Macs, apart from the others: their runners are often unavailable, so this job
+  # can be repeated alone, or left out by hand (`publish without Mac`). Required for a release;
+  # in a dry run a Mac that fails or never comes is a warning.
+  mac:
+    name: mac (${{ matrix.platform }})
+    needs: tag
+    if: ${{ needs.tag.outputs.mac == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: darwin-arm64
+            os: macos-latest
+          - platform: darwin-x64
+            os: macos-15-intel
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ needs.tag.outputs.publish != 'true' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults: *build-defaults
+    env: *build-env
+    steps: *build-steps
+
   # Each platform's artifact by its exact name, into its own folder: it must hold exactly
   # that platform's three files, and its .sha256 exactly the tarball's and manifest's lines.
   # Their lines make SHA256SUMS, re-checked after the hand-over. Read-only, so the dry run
   # makes it too.
-  # Runs even when the build matrix did not fully pass (an optional platform failed or got
-  # no runner); a missing required platform still fails it at its download.
+  # Runs only when every platform of this run passed. The Mac's job is skipped when the run is
+  # without it, which must not skip this one too.
   sums:
-    needs: [tag, build]
-    if: ${{ !cancelled() && needs.tag.result == 'success' }}
+    needs: [tag, build, mac]
+    if: ${{ !cancelled() && needs.tag.result == 'success' && needs.build.result == 'success' && (needs.mac.result == 'success' || needs.tag.outputs.mac != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -241,14 +282,16 @@ jobs:
         with:
           name: ${{ needs.tag.outputs.prefix }}dodd-core-linux-x64
           path: in/linux-x64
-      # Optional platforms: a missing artifact is allowed here and checked below.
+      # In a dry run a missing Mac is allowed here and said below.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        continue-on-error: true
+        if: ${{ needs.tag.outputs.mac == 'true' }}
+        continue-on-error: ${{ needs.tag.outputs.publish != 'true' }}
         with:
           name: ${{ needs.tag.outputs.prefix }}dodd-core-darwin-arm64
           path: in/darwin-arm64
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        continue-on-error: true
+        if: ${{ needs.tag.outputs.mac == 'true' }}
+        continue-on-error: ${{ needs.tag.outputs.publish != 'true' }}
         with:
           name: ${{ needs.tag.outputs.prefix }}dodd-core-darwin-x64
           path: in/darwin-x64
@@ -261,14 +304,18 @@ jobs:
           TAG: ${{ needs.tag.outputs.tag }}
           VERSION: ${{ needs.tag.outputs.version }}
           COMMIT: ${{ needs.tag.outputs.commit }}
+          PUBLISH: ${{ needs.tag.outputs.publish }}
+          MAC: ${{ needs.tag.outputs.mac }}
         run: |
           set -euo pipefail
+          platforms="win32-x64 linux-x64"
+          if [ "$MAC" = true ]; then platforms="$platforms darwin-arm64 darwin-x64"; fi
           mkdir out
           : > out/lines
-          for p in win32-x64 linux-x64 darwin-arm64 darwin-x64; do
+          for p in $platforms; do
             stem="dodd-core-$VERSION-$p"
-            if [[ "$p" = darwin-* ]] && [ -z "$(ls -A "in/$p" 2>/dev/null)" ]; then
-              echo "::warning::no $p build (it failed or got no macOS runner): this release ships without it; re-run the $p build job to add it"
+            if [ "$PUBLISH" != true ] && [[ "$p" = darwin-* ]] && [ -z "$(ls -A "in/$p" 2>/dev/null)" ]; then
+              echo "::warning::no $p build (it failed or got no macOS runner): a release would stop here"
               continue
             fi
             want="$(printf '%s\n' "$stem.dodd-release.json" "$stem.tar.gz" "$stem.tar.gz.sha256" | LC_ALL=C sort)"
@@ -305,15 +352,18 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-  # Release only: exactly the expected files, checked again (both required platforms, and
-  # each macOS pair only if it was built); attest the assets listed in SHA256SUMS and
-  # upload them by name, SHA256SUMS last. No checkout: this job, the only one that can
-  # write, runs no code from the repository.
+  # Only for a tag to publish: exactly the expected files, checked again; attest the assets listed
+  # in SHA256SUMS, upload them by name to the draft that release.mjs made, SHA256SUMS last, and
+  # publish the draft when GitHub has exactly these bytes. No checkout: this job, the only one that
+  # can write, runs no code from the repository.
   publish:
-    if: ${{ !cancelled() && github.event_name == 'release' && needs.tag.result == 'success' && needs.sums.result == 'success' }}
+    if: ${{ !cancelled() && needs.tag.outputs.publish == 'true' && needs.tag.result == 'success' && needs.sums.result == 'success' }}
     needs: [tag, sums]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency:
+      group: release-artifacts-publish-${{ needs.tag.outputs.tag }}
+      cancel-in-progress: false
     permissions:
       contents: write
       id-token: write
@@ -321,6 +371,9 @@ jobs:
     env:
       TAG: ${{ needs.tag.outputs.tag }}
       VERSION: ${{ needs.tag.outputs.version }}
+      COMMIT: ${{ needs.tag.outputs.commit }}
+      MAC: ${{ needs.tag.outputs.mac }}
+      REPO: ${{ github.repository }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -331,13 +384,7 @@ jobs:
         run: |
           set -euo pipefail
           platforms="win32-x64 linux-x64"
-          for p in darwin-arm64 darwin-x64; do
-            if [ -e "dodd-core-$VERSION-$p.tar.gz" ] || [ -e "dodd-core-$VERSION-$p.dodd-release.json" ]; then
-              platforms="$platforms $p"
-            else
-              echo "::warning::publishing without $p"
-            fi
-          done
+          if [ "$MAC" = true ]; then platforms="$platforms darwin-arm64 darwin-x64"; fi
           want="$(for p in $platforms; do printf '%s\n' "dodd-core-$VERSION-$p.tar.gz" "dodd-core-$VERSION-$p.dodd-release.json"; done | LC_ALL=C sort)"
           if [ "$(ls -A | LC_ALL=C sort)" != "$(printf '%s\nSHA256SUMS\n' "$want" | LC_ALL=C sort)" ]; then
             echo "::error::unexpected release files: $(ls -A | tr '\n' ' ')"
@@ -347,22 +394,90 @@ jobs:
             echo "::error::SHA256SUMS does not list exactly the built assets"
             exit 1
           fi
-          echo "PLATFORMS=$platforms" >> "$GITHUB_ENV"
           sha256sum --check --strict SHA256SUMS
+      # Exactly one draft for the tag, and nothing published. A release that is out is never changed.
+      - name: Find the draft to fill
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          releases="$RUNNER_TEMP/releases.json"
+          gh api "repos/$REPO/releases?per_page=100" > "$releases"
+          count() { jq --arg tag "$TAG" "[.[] | select(.tag_name == \$tag) | select($1)] | length" "$releases"; }
+          if [ "$(count '.draft | not')" != 0 ]; then
+            if [ "$(count '(.draft | not) and any(.assets[]; .name == "SHA256SUMS")')" != 0 ]; then
+              echo "::notice::$TAG is published already, with its files: this run changes nothing"
+              echo "id=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::error::$TAG is public without files (an older release.mjs made it?). Take it back with: gh release edit $TAG --repo $REPO --draft=true. Then re-run this job"
+            exit 1
+          fi
+          drafts="$(count .draft)"
+          if [ "$drafts" != 1 ]; then
+            echo "::error::$TAG has $drafts drafts, not 1. None: run release.mjs $VERSION --finish again. Several: delete all but one. Then re-run this job"
+            exit 1
+          fi
+          jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag) | "id=\(.id)"' "$releases" >> "$GITHUB_OUTPUT"
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: ${{ steps.draft.outputs.id != '' }}
         with:
           subject-checksums: dist/SHA256SUMS
-      # --clobber: a re-run replaces the assets of an earlier, failed or partial run.
-      - name: Upload to the release
+      # What an earlier, stopped run left is replaced (--clobber) or, when it is not one of these files, removed.
+      - name: Upload to the draft
+        if: ${{ steps.draft.outputs.id != '' }}
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
+          ID: ${{ steps.draft.outputs.id }}
         run: |
           set -euo pipefail
-          files=()
-          for p in $PLATFORMS; do
-            files+=("dodd-core-$VERSION-$p.tar.gz" "dodd-core-$VERSION-$p.dodd-release.json")
+          gh api "repos/$REPO/releases/$ID/assets?per_page=100" > "$RUNNER_TEMP/assets.json"
+          jq -r '.[].name' "$RUNNER_TEMP/assets.json" | while IFS= read -r name; do
+            if [ ! -e "$name" ]; then gh release delete-asset "$TAG" "$name" --repo "$REPO" --yes; fi
           done
-          gh release upload "$TAG" "${files[@]}" --repo "$REPO" --clobber
+          gh release upload "$TAG" dodd-core-* --repo "$REPO" --clobber
           gh release upload "$TAG" SHA256SUMS --repo "$REPO" --clobber
+      # The last step. Before it the release is a draft, whatever happened.
+      - name: Publish the draft
+        if: ${{ steps.draft.outputs.id != '' }}
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.draft.outputs.id }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/releases/$ID/assets?per_page=100" > "$RUNNER_TEMP/assets.json"
+          have="$(jq -r '.[] | "\(.state) \(.digest) \(.name)"' "$RUNNER_TEMP/assets.json" | LC_ALL=C sort)"
+          want="$({ cat SHA256SUMS; sha256sum SHA256SUMS; } | awk '{ print "uploaded sha256:" $1 " " $2 }' | LC_ALL=C sort)"
+          if [ "$have" != "$want" ]; then
+            echo "::error::the draft does not hold exactly the built files; nothing is published"
+            diff <(printf '%s\n' "$want") <(printf '%s\n' "$have") || true
+            exit 1
+          fi
+          # The tag must still name the commit that was built: installs compare the two.
+          gh api "repos/$REPO/git/ref/tags/$TAG" > "$RUNNER_TEMP/ref.json"
+          at="$(jq -r '.object.sha' "$RUNNER_TEMP/ref.json")"
+          if [ "$(jq -r '.object.type' "$RUNNER_TEMP/ref.json")" = tag ]; then
+            gh api "repos/$REPO/git/tags/$at" > "$RUNNER_TEMP/ref.json"
+            at="$(jq -r '.object.sha' "$RUNNER_TEMP/ref.json")"
+          fi
+          if [ "$at" != "$COMMIT" ]; then
+            echo "::error::$TAG is at $at now, not at $COMMIT, the commit that was built: it moved; nothing is published"
+            exit 1
+          fi
+          gh api "repos/$REPO/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          # "Latest" only when no newer version is out by now.
+          newest="$(jq -r --arg tag "$TAG" '.[] | select(.tag_name == $tag or (.draft or .prerelease | not)) | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' "$RUNNER_TEMP/releases.json" | sort -V | tail -n 1)"
+          latest=false
+          if [ "$newest" = "$TAG" ]; then latest=true; fi
+          args=(--repo "$REPO" --verify-tag --draft=false "--latest=$latest")
+          if [ "$MAC" != true ]; then
+            note="**No files for Macs in this release.** A Mac keeps the release it has. To set up Dodd on a Mac, choose an older release with \`--tag\`."
+            jq -r --argjson id "$ID" '.[] | select(.id == $id) | .body // ""' "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/notes.md"
+            if ! grep -qF "$note" "$RUNNER_TEMP/notes.md"; then printf '\n%s\n' "$note" >> "$RUNNER_TEMP/notes.md"; fi
+            args+=(--notes-file "$RUNNER_TEMP/notes.md")
+          fi
+          gh release edit "$TAG" "${args[@]}"
+          echo "::notice::$TAG is published"

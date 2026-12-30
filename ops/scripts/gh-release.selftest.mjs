@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resetGhTokens } from '../../packages/core-lib/src/gh-accounts.mjs';
-import { ghReleaseArgs, publishGithubRelease, releaseGhAccount, releaseGhEnv, rerunCommand } from './lib/gh-release.mjs';
+import { draftGithubRelease, ghReleaseArgs, releaseGhAccount, releaseGhEnv, releaseStandLines, rerunCommand, waitForRelease } from './lib/gh-release.mjs';
 import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
 
 const TOKEN = 'fake-token-gr-0000';
@@ -16,7 +16,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-release-selftest-'));
 const stub = path.join(tmp, 'gh-stub.mjs');
 const log = path.join(tmp, 'calls.jsonl');
 // The stub: records argv, whether GH_TOKEN was set, and the notes file's text.
-// STUB_RELEASE: "exists" (view succeeds) or "missing" (view says not found);
+// STUB_RELEASE: "exists" (view finds a draft), "published" (view finds it public) or "missing" (view says not found);
 // STUB_FAIL: a subcommand ("create", "edit", "view", "auth") that fails.
 fs.writeFileSync(stub, [
   "import fs from 'node:fs';",
@@ -28,7 +28,8 @@ fs.writeFileSync(stub, [
   "if (process.env.STUB_FAIL === sub) { process.stderr.write(`HTTP 502: stub failure on ${sub}\\n`); process.exit(1); }",
   `if (args[0] === 'auth') { process.stdout.write('${TOKEN}\\n'); process.exit(0); }`,
   "if (args[0] === 'release' && args[1] === 'view') {",
-  "  if (process.env.STUB_RELEASE === 'exists') { process.stdout.write('{\"tagName\":\"v1.2.3\"}\\n'); process.exit(0); }",
+  "  const s = process.env.STUB_RELEASE;",
+  "  if (['exists', 'published'].includes(s)) { process.stdout.write(JSON.stringify({ tagName: 'v1.2.3', isDraft: s === 'exists' })); process.exit(0); }",
   "  process.stderr.write('release not found\\n'); process.exit(1);",
   '}',
   'process.exit(0);',
@@ -75,39 +76,125 @@ check('a named account without a token is an error naming it, before anything el
 
 // ---------- the release
 reset();
-const created = publishGithubRelease(opts({ ...baseEnv(), STUB_RELEASE: 'missing', GH_TOKEN: TOKEN }, { user: 'me-personal' }));
+const created = draftGithubRelease(opts({ ...baseEnv(), STUB_RELEASE: 'missing', GH_TOKEN: TOKEN }, { user: 'me-personal' }));
 const c = calls();
 const create = c.find((x) => x.args[1] === 'create');
 check('a missing release is created', created.ok && created.action === 'create' && c[0].args[1] === 'view' && !!create, c.map((x) => x.args.slice(0, 2).join(' ')));
-check('create gets the tag, repo, --verify-tag, title, notes file and --latest',
-  create && create.args.slice(0, 5).join(' ') === 'release create v1.2.3 --repo dodd-zone/dodd' && create.args.includes('--verify-tag') && create.args.includes('--latest') &&
+check('create makes a draft: the tag, repo, --verify-tag, title and notes file, never --latest',
+  create && create.args.slice(0, 5).join(' ') === 'release create v1.2.3 --repo dodd-zone/dodd' && create.args.includes('--verify-tag') && create.args.includes('--draft') && !create.args.includes('--latest') &&
   create.args[create.args.indexOf('--title') + 1] === 'Dodd 1.2.3', create?.args);
 check('the notes are the text passed in, unchanged', create?.notes === NOTES, create?.notes);
 check('the account token reaches every gh call', c.every((x) => x.token === TOKEN));
 check('the notes file is removed after a success', created.notesFile === null && !fs.existsSync(create.args[create.args.indexOf('--notes-file') + 1]));
 
 reset();
-const edited = publishGithubRelease(opts({ ...baseEnv(), STUB_RELEASE: 'exists' }));
+const edited = draftGithubRelease(opts({ ...baseEnv(), STUB_RELEASE: 'exists' }));
 const e2 = calls();
 check('an existing release is edited, not created again', edited.ok && edited.action === 'edit' && e2.some((x) => x.args[1] === 'edit') && !e2.some((x) => x.args[1] === 'create'), e2.map((x) => x.args[1]));
-check('edit keeps the title, notes and Latest', e2.find((x) => x.args[1] === 'edit')?.notes === NOTES && e2.find((x) => x.args[1] === 'edit').args.includes('--latest'));
+check('edit brings the title and notes, and publishes nothing', e2.find((x) => x.args[1] === 'edit')?.notes === NOTES && !e2.find((x) => x.args[1] === 'edit').args.some((a) => /^--(latest|draft)/.test(a)), e2);
 
 reset();
-const plan = publishGithubRelease(opts(baseEnv(), { dryRun: true, user: 'me-personal' }));
+const out = draftGithubRelease(opts({ ...baseEnv(), STUB_RELEASE: 'published' }));
+check('a release that is out is left as it is', out.ok && out.action === 'published' && out.notesFile === null && calls().length === 1, [out, calls()]);
+
+reset();
+const plan = draftGithubRelease(opts(baseEnv(), { dryRun: true, user: 'me-personal' }));
 check('dry run: no gh call at all', calls().length === 0);
 check('dry run: the plan is the create command, as the account', plan.action === 'plan' && plan.command.startsWith('GH_TOKEN=$(gh auth token --user me-personal) gh release create v1.2.3 --repo dodd-zone/dodd --verify-tag'), plan.command);
 
 reset();
-const bad = publishGithubRelease(opts({ ...baseEnv(), STUB_RELEASE: 'missing', STUB_FAIL: 'create', GH_TOKEN: TOKEN }, { user: 'me-personal' }));
+const bad = draftGithubRelease(opts({ ...baseEnv(), STUB_RELEASE: 'missing', STUB_FAIL: 'create', GH_TOKEN: TOKEN }, { user: 'me-personal' }));
 check('a failed create is reported, not thrown', !bad.ok && bad.action === 'create' && /stub failure on create/.test(bad.error), bad);
 check('the failure keeps the notes file for the rerun', bad.notesFile && fs.readFileSync(bad.notesFile, 'utf8') === NOTES);
 check('the rerun command names the account lookup, never the token', bad.command.includes('GH_TOKEN=$(gh auth token --user me-personal) gh release create v1.2.3') && bad.command.includes(bad.notesFile.includes(' ') ? `"${bad.notesFile}"` : bad.notesFile) && !bad.command.includes(TOKEN), bad.command);
 
 reset();
-const viewBad = publishGithubRelease(opts({ ...baseEnv(), STUB_FAIL: 'view' }));
+const viewBad = draftGithubRelease(opts({ ...baseEnv(), STUB_FAIL: 'view' }));
 check('a view that fails for another reason (auth, network) does not try to create', !viewBad.ok && viewBad.action === 'view' && !calls().some((x) => x.args[1] === 'create'), viewBad);
 
-check('rerunCommand quotes arguments with spaces', rerunCommand(ghReleaseArgs({ action: 'create', repo: 'o/r', version: '1.0.0', title: 'Dodd 1.0.0', notesFile: 'n.md' })) === 'gh release create v1.0.0 --repo o/r --verify-tag --title "Dodd 1.0.0" --notes-file n.md --latest');
+check('rerunCommand quotes arguments with spaces', rerunCommand(ghReleaseArgs({ action: 'create', repo: 'o/r', version: '1.0.0', title: 'Dodd 1.0.0', notesFile: 'n.md' })) === 'gh release create v1.0.0 --repo o/r --verify-tag --draft --title "Dodd 1.0.0" --notes-file n.md');
+
+// ---------- the wait for the workflow, with a clock of its own
+const SHA = 'a'.repeat(40);
+const RUN = { databaseId: 7, status: 'completed', conclusion: 'success', event: 'push', headBranch: 'v1.2.3', url: 'https://ci.example/7' };
+const FILES = ['dodd-core-1.2.3-linux-x64.tar.gz', 'dodd-core-1.2.3-darwin-arm64.tar.gz', 'SHA256SUMS'];
+const draft = { isDraft: true, url: 'https://gh.example/draft', assets: [] };
+const isOut = (names = FILES) => ({ isDraft: false, url: 'https://gh.example/v1.2.3', assets: names.map((name) => ({ name })) });
+/** Each step is what GitHub says at one look: { runs, release (null: not found), jobs, down }. The last one stays. */
+const wait = (steps, more = {}) => {
+  let look = -1;
+  let clock = 0;
+  const said = [];
+  const run = (args) => {
+    const what = args.slice(0, 2).join(' ');
+    if (what === 'run list') look++;
+    const s = steps[Math.min(look, steps.length - 1)];
+    const ok = (v) => ({ status: 0, stdout: JSON.stringify(v), stderr: '' });
+    if (s.down) return { status: 1, stdout: '', stderr: 'HTTP 502: down\n' };
+    if (what === 'run list') return args.includes('release-artifacts.yml') && args[args.indexOf('--branch') + 1] === 'v1.2.3' ? ok(s.runs ?? []) : ok([]);
+    if (what === 'run view') return ok({ jobs: s.jobs ?? [] });
+    if (what === 'release view') return s.release === null ? { status: 1, stdout: '', stderr: 'release not found\n' } : ok(s.release ?? draft);
+    return { status: 1, stdout: '', stderr: `unknown: ${what}` };
+  };
+  const r = waitForRelease({ repo: 'o/r', version: '1.2.3', run, sleep: (ms) => { clock += ms; }, now: () => clock, log: (l) => said.push(l), ...more });
+  return { ...r, looks: look + 1, said };
+};
+const going = { ...RUN, status: 'in_progress', conclusion: '' };
+const red = { ...RUN, conclusion: 'failure' };
+const MAC = { name: 'mac (darwin-arm64)', status: 'completed', conclusion: 'failure' };
+const WIN = { name: 'build (win32-x64)', status: 'completed', conclusion: 'success' };
+let w = wait([{}, { runs: [going] }, { runs: [going] }, { runs: [RUN], release: isOut() }]);
+check('wait: no run yet, then one that goes, then the release is out with its files', w.state === 'published' && w.mac && w.looks === 4 && w.said.length === 2 && /ci\.example\/7/.test(w.said[1]), w);
+check('wait: a release without files for Macs says so', wait([{ runs: [RUN], release: isOut(['dodd-core-1.2.3-linux-x64.tar.gz', 'SHA256SUMS']) }]).mac === false);
+w = wait([{ runs: [red], jobs: [WIN, MAC, { name: 'sums', status: 'completed', conclusion: 'skipped' }] }]);
+check('wait: a red run ends it at once and names only the red jobs', w.state === 'failed' && w.looks === 1 && w.jobs.length === 1 && w.jobs[0].name === MAC.name && w.jobs[0].state === 'failure', w);
+check('wait: a passed run that shows in the release a look later is no failure', wait([{ runs: [RUN] }, { runs: [RUN], release: isOut() }]).state === 'published');
+check('wait: a passed run that published nothing (a dry run on the tag) is found', wait([{ runs: [RUN] }]).state === 'failed');
+check('wait: a second run that still goes is waited for, though the first is red', wait([{ runs: [{ ...going, databaseId: 9, event: 'workflow_dispatch' }, red] }, { runs: [red], release: isOut() }]).state === 'published');
+w = wait([{ runs: [going], jobs: [WIN, { ...MAC, status: 'queued', conclusion: '' }] }], { timeoutMs: 60_000 });
+check('wait: the time limit names what still waits', w.state === 'timeout' && w.jobs.length === 1 && w.jobs[0].state === 'queued', w);
+const queuedMac = { ...MAC, status: 'queued', conclusion: '' };
+const redWin = { ...WIN, conclusion: 'failure' };
+w = wait([{ runs: [going], jobs: [redWin, queuedMac] }]);
+check('wait: Windows red while a Mac waits: said at once, not after an hour', w.state === 'stuck' && w.looks === 1 && w.jobs.length === 2 && !w.red, w);
+w = wait([{ runs: [going], jobs: [redWin, { ...MAC, status: 'in_progress', conclusion: '' }] }, { runs: [red] }]);
+check('wait: a red run in which a job still works ends by itself soon', w.state === 'failed' && w.looks === 2, w);
+w = wait([{ runs: [{ ...red, databaseId: 9, event: 'workflow_dispatch' }, going], jobs: [WIN, queuedMac] }], { timeoutMs: 60_000 });
+check('wait: a newer run that ended red is named beside the one that waits', w.state === 'timeout' && w.run.databaseId === going.databaseId && w.red?.run.databaseId === 9, w);
+w = wait([{ runs: [{ ...RUN, headBranch: 'main', event: 'workflow_dispatch' }] }]);
+check('wait: a dry run on a branch is no run of the tag; without one it ends after 5 minutes, not 60', w.state === 'norun' && w.looks <= 17, w);
+check('wait: no draft and no release', wait([{ release: null }]).state === 'nodraft');
+check('wait: a new draft that GitHub shows only a moment later is no missing one', wait([{ release: null }, { release: null }, { runs: [going] }, { runs: [RUN], release: isOut() }]).state === 'published');
+check('wait: public without files (an older release.mjs)', wait([{ release: isOut([]) }]).state === 'bare');
+check('wait: GitHub away for a few looks is no answer', wait([{ down: true }, { down: true }, { down: true }, { runs: [RUN], release: isOut() }]).state === 'published');
+w = wait([{ down: true }]);
+check('wait: GitHub away for longer is an error, with its words', w.state === 'error' && w.error === 'HTTP 502: down' && w.looks === 5, w);
+
+const stand = (result) => releaseStandLines({ result: { url: draft.url, jobs: [], ...result }, repo: 'o/r', version: '1.2.3', commit: SHA, resume: 'node release.mjs 1.2.3 --finish' }).join('\n');
+let t = stand({ state: 'failed', run: red, jobs: [{ name: MAC.name, state: 'failure' }] });
+check('what stands: tag, draft, the red job, repeat, without the Mac, and the way on',
+  /NOT published/.test(t) && t.includes('the tag v1.2.3 on aaaaaaa') && t.includes(draft.url) && t.includes('mac (darwin-arm64): failure') &&
+  t.includes('gh run rerun 7 --failed --repo o/r') && t.includes('gh workflow run release-artifacts.yml --repo o/r --ref v1.2.3 -f "what=publish without Mac"') &&
+  !t.includes('release delete') && t.trimEnd().endsWith('node release.mjs 1.2.3 --finish'), t);
+t = stand({ state: 'failed', run: red, jobs: [{ name: WIN.name, state: 'failure' }, { name: MAC.name, state: 'failure' }] });
+check('what stands: with Windows red there is no way without the Mac, but the next patch', !t.includes('without Mac') && t.includes('gh release delete v1.2.3') && t.includes('next patch'), t);
+t = stand({ state: 'failed', run: red, jobs: [{ name: 'publish', state: 'failure' }] });
+check('what stands: only the last job is red: repeat it, and never drop the version', t.includes('only the last step stopped') && t.includes('gh run rerun 7 --failed') && !t.includes('release delete') && !t.includes('without Mac'), t);
+check('what stands: a run whose files are gone is built again, with all systems', t.includes('older than 7 days') && t.includes('--ref v1.2.3 -f "what=publish"'), t);
+t = stand({ state: 'timeout', run: going, jobs: [{ name: 'build (win32-x64)', state: 'queued' }] });
+check('what stands: a run that still goes needs only time', t.includes('wait: the run publishes the release by itself') && !t.includes('without Mac') && !t.includes('rerun'), t);
+t = stand({ state: 'timeout', run: going, jobs: [{ name: MAC.name, state: 'queued' }] });
+check('what stands: a Mac that waits can be left out, nothing is called red', t.includes('still goes: mac (darwin-arm64): queued') && t.includes('publish without Mac') && !t.includes('rerun') && !/red/.test(t), t);
+t = stand({ state: 'stuck', run: going, jobs: [{ name: WIN.name, state: 'failure' }, { name: MAC.name, state: 'queued' }] });
+check('what stands: a run that can not publish any more is ended first, then repeated', t.includes("can't publish any more") && t.indexOf('gh run cancel 7 --repo o/r') > 0 && t.indexOf('gh run cancel 7') < t.indexOf('gh run rerun 7 --failed') && t.includes('next patch') && !t.includes('by itself') && !t.includes('without Mac'), t);
+t = stand({ state: 'stuck', run: going, jobs: [{ name: MAC.name, state: 'failure' }, { name: 'mac (darwin-x64)', state: 'queued' }] });
+check('what stands: with only Macs left, without them is a way too, and the version stays', t.includes('gh run cancel 7') && t.includes('what=publish without Mac') && !t.includes('release delete'), t);
+t = stand({ state: 'timeout', run: going, jobs: [{ name: MAC.name, state: 'queued' }], red: { run: { ...red, databaseId: 9, url: 'https://x/runs/9' }, jobs: [{ name: WIN.name, state: 'failure' }] } });
+check('what stands: the newer red run is named and repeated, not started once more', t.includes('https://x/runs/9 ended red: ' + WIN.name + ': failure') && t.includes('gh run rerun 9 --failed') && t.includes('or wait') && !t.includes('without Mac'), t);
+t = stand({ state: 'bare' });
+check('what stands: public without files is said first, with the way back to a draft', /^v1\.2\.3 is PUBLIC, but without its files/.test(t) && t.includes('gh release edit v1.2.3 --repo o/r --draft=true') && t.includes('what=publish"'), t);
+t = stand({ state: 'norun' });
+check('what stands: no run is started by hand', t.includes('no run of release-artifacts.yml') && t.includes('what=publish"'), t);
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (bad.notesFile) fs.rmSync(path.dirname(bad.notesFile), { recursive: true, force: true });
