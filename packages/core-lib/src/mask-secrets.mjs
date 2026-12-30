@@ -106,9 +106,9 @@ const NAMED = new RegExp(
 const IN_NAME = signs(/[\w.-]/);
 /** A shell reads on in the next line behind such a sign. A page may show both lines in one: then a blank follows the sign. */
 const READS_ON = /(?:[\\`^]\r?\n|[\\^][ \t])[ \t]*$/;
-/** Only behind a variable of PowerShell: elsewhere a backtick at the end of a line closes code in a text, or opens a text in JavaScript. */
+/** Only behind a variable of PowerShell, a place in a table or a key of one: elsewhere a backtick at the end of a line closes code in a text, or opens a text in JavaScript. */
 const BACKTICK = /`\r?\n[ \t]*$/;
-const POWERSHELL = /\$\{?(?:\w{1,10}:)?$/;
+const POWERSHELL = /(?:\$\{?(?:\w{1,10}:)?|\$[\w.:]{1,40}\[["']|@\{[^}]{0,60})$/;
 /** One line of a list: its sign, behind lines that hold only a comment, the first word, the rest. And the same when all lines stand in one. */
 const ITEM = /((?:[ \t\r\n]{0,40}#[^\n]{0,300}\n){0,20}[ \t\r\n]{0,40}[-*+][ \t]{1,9})(\S{1,300})([^\n]{0,300})/y;
 const ITEM_IN_LINE = /([ \t]{0,40}(?:#[ \t][^\n]{0,80}?[ \t])?[-*+][ \t]{1,9})(\S{1,300})/y;
@@ -229,14 +229,18 @@ function wordEnd(text, from, inQuery, limit = text.length) {
 
 /** So many lines without a value are read on in a list. Else many names above one long list would each walk through all of it. */
 const HARMLESS_LINES = 20;
-/** password2="two words", or "DB_PASSWORD=" before its value: found by its own name, so the name has to stay. */
-const OWN_PAIR = /^["'`]?([\w.-]{1,80})["'`]?[=:](?=["'`]|$)/;
-const isOwnPair = (word) => isSecretName(OWN_PAIR.exec(word)?.[1] ?? "");
+/** Another secret name with a sign, or another option for a secret: it stands for a value of its own and is none itself. */
+const NEXT_NAME = /^(?:\$?\{?env:|\$\{?|\$[\w.:]{1,40}\[)?["'`]?([\w.-]{1,80})["'`]?[\]})]{0,2}[ \t]{0,20}[:=]/;
+const NEXT_FLAG = /^--?[A-Za-z][\w.-]{0,80}(?=[\s=])/;
+function startsWithName(text, at) {
+  const ahead = text.slice(at, at + 200);
+  return isSecretName(NEXT_NAME.exec(ahead)?.[1] ?? "") || SECRET_NAME.test(NEXT_FLAG.exec(ahead)?.[0] ?? "");
+}
 /** The name of a variable, a version or a path: no value, also when it holds a digit. */
 const NO_ITEM = /^["'`]?(?:[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|v\d+(?:\.\d+)+|[\w.~-]*\/[\w./~-]*)["'`,.;]*$/;
 /**
  * The values in a list: words made like a secret, or alone in their line and with a digit. A comment may stand beside
- * them or between them. The list ends at a line with ":" or "=" that holds no value, and at an option.
+ * them or between them. The list ends at a line with ":" or "=" that holds no value, and at an option. A pair with a secret name is none of both.
  */
 function listAt(text, at, item = ITEM) {
   const spans = [];
@@ -246,10 +250,11 @@ function listAt(text, at, item = ITEM) {
     const [all, lead, word, rest = ""] = m;
     const alone = /^\s*(?:#|$)/.test(rest) && /\d/.test(word) && /[^\W\d]/.test(word) && !TASK_ID.test(word) && !COUNT.test(word) && !VERSION.test(word) && !NO_ITEM.test(word);
     const from = m.index + lead.length + (isQuote(word[0]) ? 1 : 0);
-    if (!/:$/.test(word) && !isOwnPair(word) && !placeholder(word) && (alone || isOpaque(word))) {
+    const named = startsWithName(text, m.index + lead.length);
+    if (!/:$/.test(word) && !named && !placeholder(word) && (alone || isOpaque(word))) {
       spans.push([from, wordEnd(text, from, false)]);
       item.lastIndex = Math.max(m.index + all.length, spans.at(-1)[1]);
-    } else if (/^--?[A-Za-z]/.test(word) || /[:=]/.test((word + rest).split(/\s#/)[0])) break;
+    } else if (!named && (/^--?[A-Za-z]/.test(word) || /[:=]/.test((word + rest).split(/\s#/)[0]))) break;
     else harmless++;
   }
   return spans.length ? [spans[0][0], spans.at(-1)[1], spans] : null;
@@ -329,7 +334,7 @@ function valueAt(text, { name, start, quoteAfter, sign, at, file = false }) {
   if (!quoteAfter && /^\([^()\n]{0,200}\)\s{0,3}(?::[^=\n]{1,60})?=>/.test(ahead)) return null;
 
   // "tokens: # home" with the list below it.
-  if (/:\s*$/.test(sign) && /^#[ \t][^\n]*\n/.test(ahead) && LIST.test(ahead)) {
+  if (/:[ \t]*$/.test(sign) && /^#[^\n]*\n/.test(ahead) && LIST.test(ahead)) {
     const list = listAt(text, at);
     if (list) return list;
   }
@@ -410,7 +415,9 @@ function* named(text, _ids, inLists = false) {
     const file = FILE_NAME.test(name) && sign.includes(":");
     if (sign === ":" && file && isPlace(text.slice(at, at + AHEAD))) continue;
     if (sign === ">" && text[m.index - 1] !== "<") continue;
-    if (BACKTICK.test(sign) && !POWERSHELL.test(text.slice(Math.max(0, m.index - 13), m.index))) continue;
+    if (BACKTICK.test(sign) && !POWERSHELL.test(text.slice(Math.max(0, m.index - 64), m.index))) continue;
+    // An empty name before a line that goes on: the next name has its own value.
+    if (READS_ON.test(sign) && startsWithName(text, at)) continue;
     if (inLists) {
       const ahead = text.slice(at, at + AHEAD);
       if (!LIST.test(ahead) && !LIST_IN_LINE.test(ahead)) continue;
@@ -450,6 +457,7 @@ function* flags(text) {
     // Without a sign that the shell reads on, the next line is a value only when it looks like one.
     const below = gap.includes("\n") && !READS_ON.test(gap);
     if (below && !isBelow(text.slice(at, at + AHEAD))) continue;
+    if ((below || READS_ON.test(gap)) && startsWithName(text, at)) continue;
     const user = !below && (name === "-u" || /^--(?:proxy-)?user$/.test(name));
     // curl -b "name=value" sends cookies.
     const cookies = name === "-b" && /^(["'])[^"'\n]{0,200}=/.test(text.slice(at, at + AHEAD));
