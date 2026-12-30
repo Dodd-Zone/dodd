@@ -2,12 +2,14 @@
 // Versions shows a migration that waits.
 import fs from "node:fs";
 import path from "node:path";
-import { CORE_RULES_FILE, coreRulesText } from "@dodd/core-lib/core-rules";
+import { fileURLToPath } from "node:url";
+import { CORE_RULES_FILE, coreRulesText, readCoreRules } from "@dodd/core-lib/core-rules";
 
-const at = (rel) => fs.readFileSync(new URL(`../../../../${rel}`, import.meta.url), "utf8");
+const CORE = fileURLToPath(new URL("../../../../", import.meta.url));
 
 export function writeRules(ws) {
   const file = path.join(ws, CORE_RULES_FILE);
+  const { source, own } = readCoreRules(ws, CORE);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, coreRulesText(at("CLAUDE.core.md"), JSON.parse(at("package.json")).version));
+  fs.writeFileSync(file, coreRulesText(source, own));
 }
