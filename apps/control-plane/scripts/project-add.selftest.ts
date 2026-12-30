@@ -109,6 +109,26 @@ test("what the server refuses stands at its field", async () => {
   // Two at the same moment: the store has the last word.
   assert.deepEqual(refusedAt([{ field: "projects", message: "That project key already exists." }, { field: "project", message: "name Sample is used twice" }]), { fields: { key: "Another project has this key.", name: "Another project has this name." }, rest: [] });
 
+  // The form asks before it saves a folder that isn't there, wherever that is. Other callers aren't asked.
+  const away = path.join(path.dirname(root), "dodd-not-there");
+  const asked = await add({ key: "NEW", name: "New one", dir: away, checkDir: true }) as { status: number; code?: string };
+  assert.deepEqual([asked.status, asked.code], [422, "folder"]);
+  assert.equal((await add({ key: "NEW", name: "New one", dir: "ledger", checkDir: true })).status, 422, "no whole path is no folder");
+  const file = await add({ key: "NEW", name: "New one", dir: path.join(root, SETTINGS), checkDir: true });
+  assert.deepEqual([file.status, refusedAt(file.issues ?? [])], [400, { fields: { dir: "This is a file. Choose a folder." }, rest: [] }]);
+  assert.equal(fs.readFileSync(path.join(root, SETTINGS), "utf8"), before, "a question writes nothing");
+  const { HOME, USERPROFILE } = process.env;
+  Object.assign(process.env, { HOME: root, USERPROFILE: root });
+  try {
+    assert.equal((await add({ key: "NEW", name: "New one", dir: "~/content", checkDir: true })).status, 201);
+  } finally {
+    Object.assign(process.env, { HOME, USERPROFILE });
+    if (HOME === undefined) delete process.env.HOME;
+    if (USERPROFILE === undefined) delete process.env.USERPROFILE;
+  }
+  assert.ok(fs.readFileSync(path.join(root, SETTINGS), "utf8").includes(`dir: ${path.join(root, "content")}`), "~ is written out");
+  fs.writeFileSync(path.join(root, SETTINGS), before);
+
   put("content/projects/broken/project.yaml", "version: 1\nkey: [\n");
   const broken = refusedAt((await add({ key: "NEW", name: "New one" })).issues ?? []);
   assert.match(broken.rest.join(), /^Project manifest \S*broken\/project\.yaml is invalid \(line \d+\)\.$/, "a broken project file is named, and not the settings");

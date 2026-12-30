@@ -8,6 +8,7 @@ import { addProject } from "@dodd/project-context";
 import { isLockFault, StoreBusyError, TaskSettingsCommentsError, TaskSettingsConflictError, TaskSettingsInvalidError } from "@dodd/tasks";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { codeOf, inWords, ofSystem } from "@/lib/data/read-error";
+import { fromHome, typedFolder } from "@/lib/data/fs-browse";
 import { taskStore } from "@/lib/data/tasks";
 import { makeLogger } from "@/lib/logger";
 
@@ -19,6 +20,15 @@ export async function POST(req: Request) {
     body = ((await req.json()) ?? {}) as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: "body must be JSON" }, { status: 400 });
+  }
+  // With checkDir a folder that isn't there is asked about: 422 with code "folder". Without it, it is saved. "~/" is written out.
+  const { checkDir } = body;
+  delete body.checkDir;
+  if (typeof body.dir === "string") {
+    body.dir = fromHome(body.dir.trim().replace(/^"([^"]*)"$/, "$1"));
+    const is = checkDir === true && body.dir ? typedFolder(body.dir as string) : null;
+    if (is === "file") return NextResponse.json({ error: "This is a file. Choose a folder.", issues: [{ field: "dir", message: "This is a file. Choose a folder." }] }, { status: 400 });
+    if (is === "missing") return NextResponse.json({ error: "This folder is not there.", code: "folder" }, { status: 422 });
   }
   const { dropComments, ifMtime, ...fields } = body;
   try {

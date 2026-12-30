@@ -58,6 +58,7 @@ async function main() {
   check("a folder inside a non-repo folder is refused", (await list(path.join(plain, "deep"))).status === 403);
   r = await list(outside);
   check("a folder elsewhere on the machine is 403", r.status === 403, String(r.status));
+  check("and it says what to do instead", r.body.error === "Only folders near the workspace are listed here. For another one, type or paste its full path.", String(r.body.error));
   check("the refusal lists nothing", !("entries" in r.body));
   check("the temp root (a parent of the repos folder) is 403", (await list(base)).status === 403);
   check("the home folder is 403", (await list(os.homedir())).status === 403);

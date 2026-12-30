@@ -6,6 +6,7 @@ import "server-only";
 // (middleware.ts: loopback host, same origin) applies to them too.
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { memoryDirFor } from "@dodd/lessons";
 import { isNetworkOrDevicePath } from "@dodd/project-context";
@@ -160,8 +161,8 @@ export class FsForbiddenError extends FsBrowseError {}
 
 /** One folder: its sub-folders first, then its files, each by name. */
 export function listDir(dir: string): { path: string; parent: string | null; entries: FsEntry[]; truncated: boolean } {
-  const abs = path.resolve(dir);
-  if (!isBrowsable(abs)) throw new FsForbiddenError("that folder is outside the workspace and the repos beside it");
+  const abs = path.resolve(fromHome(dir));
+  if (!isBrowsable(abs)) throw new FsForbiddenError("Only folders near the workspace are listed here. For another one, type or paste its full path.");
   let st: fs.Stats;
   try {
     st = fs.statSync(abs);
@@ -199,15 +200,36 @@ export function listDir(dir: string): { path: string; parent: string | null; ent
 export function statPaths(paths: string[]): Record<string, "dir" | "file" | "missing" | "outside"> {
   const out: Record<string, "dir" | "file" | "missing" | "outside"> = {};
   for (const p of paths.slice(0, 200)) {
-    if (!isBrowsable(p)) {
+    const at = fromHome(p);
+    if (!isBrowsable(at)) {
       out[p] = "outside";
       continue;
     }
     try {
-      out[p] = fs.statSync(p).isDirectory() ? "dir" : "file";
+      out[p] = fs.statSync(at).isDirectory() ? "dir" : "file";
     } catch {
       out[p] = "missing";
     }
   }
   return out;
+}
+
+/** "~/app" is in the home folder of the user Dodd runs as. */
+export function fromHome(p: string): string {
+  return /^~(?=[\\/]|$)/.test(p) ? path.join(os.homedir(), p.slice(1)) : p;
+}
+
+/**
+ * What a folder is that a person typed for a new project, wherever it is on this computer: its path is about to be saved. Only for that
+ * request, not for looking around (S-24). `null`: it can't be told, or it is on a network and is not looked at.
+ */
+export function typedFolder(p: string): "dir" | "file" | "missing" | null {
+  if (refusedPath(p)) return null;
+  if (!path.isAbsolute(p)) return "missing";
+  if (reachesNetwork(p)) return null;
+  try {
+    return fs.statSync(p).isDirectory() ? "dir" : "file";
+  } catch (e) {
+    return ["ENOENT", "ENOTDIR"].includes((e as NodeJS.ErrnoException).code ?? "") ? "missing" : null;
+  }
 }

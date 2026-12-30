@@ -61,11 +61,15 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
   const [discarding, setDiscarding] = useState(false);
   /** The settings file would lose its comments: it asks, and the answer to that goes with a yes. */
   const [loses, setLoses] = useState<ApiError | null>(null);
+  /** The folder isn't there: it asks. `anyway` is the one that got a yes. */
+  const [noDir, setNoDir] = useState(false);
+  const anyway = useRef<string>(undefined);
   /** No answer yet. Typing on and a yes take the question away, too, and that is no "no". */
   const asking = useRef(false);
   const ask = (about: ApiError | null) => {
     asking.current = about !== null;
-    setLoses(about);
+    setLoses(losesComments(about) ? about : null);
+    setNoDir(about?.code === "folder");
   };
   /** Counts the refusals, so that the first wrong field takes the focus once for each. */
   const [refused, setRefused] = useState(0);
@@ -73,6 +77,7 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
   const open = useRef(true);
   const fields = useRef<HTMLFormElement>(null);
   const first = useRef<HTMLInputElement>(null);
+  const folder = useRef<HTMLInputElement>(null);
   useEffect(() => {
     open.current = true;
     return () => { open.current = false; };
@@ -116,7 +121,7 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
     const from = window.location.pathname;
     const stays = () => open.current && window.location.pathname === from;
     try {
-      const project = await addProject(bodyOf(shown, takenKeys), withoutComments);
+      const project = await addProject(bodyOf(shown, takenKeys), withoutComments, anyway.current === shown.dir);
       setForm(afterSending(form, NEW_PROJECT));
       const label = `Added ${project.key} · ${project.name}`;
       if (stays()) {
@@ -129,7 +134,7 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
       // Also when onCreated went to another page: Back would show the list from before.
       void refreshWhenBack(router);
     } catch (e) {
-      if (losesComments(e) && stays()) return ask(e);
+      if (e instanceof ApiError && (e.code === "folder" || losesComments(e)) && stays()) return ask(e);
       const { fields: at, rest } = refusedAt(e instanceof ApiError ? e.issues : []);
       const known = Object.values(at);
       // 502 and 504 come from something between the browser and the dashboard.
@@ -160,7 +165,7 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
         <>
           {failed ? <InlineAlert tone="error" text={failed} /> : null}
           <div data-part="buttons">
-            {loses ? null : typed && !busy ? (
+            {loses || noDir ? null : typed && !busy ? (
               <InlineConfirm
                 question="Discard what you typed?" confirmLabel="Discard" cancelLabel="Keep editing" tone="destructive" open={discarding} onOpenChange={setDiscarding}
                 trigger={<Button variant="quiet">Cancel</Button>} onConfirm={give}
@@ -179,6 +184,19 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
                 }}
                 onConfirm={() => void create()}
               />
+            ) : noDir ? (
+              <InlineConfirm
+                question="This folder is not there. Add anyway?" confirmLabel="Add anyway" open
+                onOpenChange={() => {
+                  if (!asking.current) return;
+                  ask(null);
+                  folder.current?.focus();
+                }}
+                onConfirm={() => {
+                  anyway.current = shown.dir;
+                  void create();
+                }}
+              />
             ) : discarding ? null : <Button variant="primary" type="submit" form={formId} busy={busy} busyLabel="Adding…">Add project</Button>}
           </div>
         </>
@@ -195,7 +213,7 @@ export function AddProject({ name = "", takenKeys, onCreated, onClose }: { name?
           <Textarea rows={2} value={shown.description} maxLength={500} readOnly={busy} onChange={(e) => set("description")(e.target.value)} />
         </Field>
         <Field label="Folder" error={wrong.dir ?? noFolder} help="Where its files are on the computer Dodd runs on. A task's files open there.">
-          <PathPicker foldersOnly value={shown.dir} onValueChange={set("dir")} disabled={busy} {...picker} />
+          <PathPicker ref={folder} foldersOnly value={shown.dir} onValueChange={set("dir")} disabled={busy} {...picker} />
         </Field>
       </form>
     </Dialog>
