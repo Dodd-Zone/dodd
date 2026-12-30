@@ -151,7 +151,7 @@ export function planWorkspace({ core, ws, marketplace, name, home }) {
   });
   // Dodd's rules: written when missing, and written again when older. What touches a file of the owner's (an import
   // in CLAUDE.md, another file of that name) is migration 0021's, which can be undone.
-  const rules = planCoreRules(ws, core, { home, template: true });
+  const rules = planCoreRules(ws, core, { home });
   if (rules.file && !rules.moved && !rules.claudeMd) files.push({ rel: CORE_RULES_FILE, text: rules.file, state: 'create' });
   if (rules.newer) files.push({ rel: CORE_RULES_FILE, text: rules.newer, state: 'newer' });
   return files;

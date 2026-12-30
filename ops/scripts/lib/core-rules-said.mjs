@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CORE_RULES_FILE } from '../../../packages/core-lib/src/core-rules.mjs';
 import { execFileSync, spawnSync } from '../../../packages/core-lib/src/child-process.mjs';
-import { planCoreRules } from './core-rules.mjs';
+import { loadedTwice, planCoreRules } from './core-rules.mjs';
 import { isGenerated } from './codex-agents-md.mjs';
 import { stateDirOf } from './legacy-names.mjs';
 import { readRun } from './migration-runs.mjs';
@@ -55,7 +55,8 @@ export function rulesWritten(ws, run) {
 /** The lines for the end of an update with this migration run (null: none ran). Never fails an update. */
 export function rulesNews(ws, core, run) {
   try {
-    const { newer, twice, own } = planCoreRules(ws, core);
+    const { newer, own } = planCoreRules(ws, core);
+    const twice = loadedTwice(ws, core);
     return [...rulesWritten(ws, run), ...(own?.includes("can't be read") ? [`Dodd's rules: ${own}, so nothing was changed. The next update tries again.`] : []), ...(twice ? [`Dodd's rules: ${twice}.`] : []), ...(newer ? [`Dodd's rules: ${newer}. Update this Dodd, too; if the file is wrong, dodd doctor says what to do.`] : [])];
   } catch { return []; }
 }
@@ -66,7 +67,8 @@ export const rulesSaid = (output) => String(output).replace(/\r/g, '').split('\n
 /** After a way back that left the copy alone: CLAUDE.md imports the core's file again, so Claude Code would load both. */
 export function rulesTwice(ws, core) {
   try {
-    if (!fs.existsSync(path.join(ws, CORE_RULES_FILE)) || !planCoreRules(ws, core).claudeMd) return null;
+    const { claudeMd, cut } = fs.existsSync(path.join(ws, CORE_RULES_FILE)) ? planCoreRules(ws, core) : {};
+    if (!claudeMd || cut) return null; // a file of one line brings no rules
     return `Dodd's rules load twice now: CLAUDE.md imports the ones of Dodd's folder again, and ${CORE_RULES_FILE} was left alone. Move what you wrote in it yourself to CLAUDE.md, then delete it.`;
   } catch { return null; }
 }

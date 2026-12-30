@@ -211,7 +211,10 @@ async function main() {
   fs.writeFileSync(path.join(home, 'between.md'), `@${path.join(core, 'CLAUDE.core.md')}\n`);
   fs.writeFileSync(path.join(ws, 'CLAUDE.md'), '@~/between.md\n');
   await runSetup(['--yes', '--org', org], { home });
-  assert.ok(!fs.existsSync(copy), 'the same when they come through a file in the home folder');
+  assert.equal(read(copy), good, 'rules that come through a file in the home folder do not keep the copy away');
+  fs.writeFileSync(copy, `${good.split('\n')[0]}\n`);
+  await runSetup(['--yes', '--org', org], { home });
+  assert.equal(read(copy), `${good.split('\n')[0]}\n`, 'a copy cut down to its first line stays');
   fs.writeFileSync(copy, good);
   fs.writeFileSync(path.join(ws, 'CLAUDE.md'), mine);
   const third = await runSetup(['--yes', '--org', org], { home });

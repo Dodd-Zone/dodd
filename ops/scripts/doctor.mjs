@@ -62,7 +62,7 @@ import { foreignLauncher, launcherSentence } from './lib/launch-strategy.mjs';
 import { checkMcpBridge } from './lib/doctor-mcp-bridge.mjs';
 import { inspectInstructionImports, instructionReferences } from './lib/instruction-imports.mjs';
 import { CORE_RULES_FILE } from '../../packages/core-lib/src/core-rules.mjs';
-import { planCoreRules } from './lib/core-rules.mjs';
+import { loadedTwice, planCoreRules } from './lib/core-rules.mjs';
 import { coreDist, strayManifest } from '../../packages/core-lib/src/core-dist.mjs';
 import { artifactCoreRows } from './lib/doctor-artifact.mjs';
 import { gcPlan, installPath, isJunction, linkTarget, liveLeases, readState, samePath as sameReal, versionDirName, versionInfo, versionsRoot } from './lib/versions.mjs';
@@ -344,10 +344,12 @@ section = 'Workspace';
     } catch { bad('launchers', `not compared: ${path.join(CORE, 'templates', 'workspace')} is not complete, so this Dodd is damaged; install it again`); }
   }
   try {
-    const { state, own, newer, twice } = planCoreRules(WS, CORE, { home: HOME });
+    const { state, own, newer, cut } = planCoreRules(WS, CORE, { home: HOME });
+    const twice = loadedTwice(WS, CORE, { home: HOME });
     const fix = 'node ops/scripts/migrate.mjs --apply';
     if (twice) warn("Dodd's rules", twice);
     else if (state === 'current') ok("Dodd's rules", `${CORE_RULES_FILE} is this core's`);
+    else if (cut) info("Dodd's rules", own ? `left as they are: ${own}` : `${CORE_RULES_FILE} holds only its first line, so Dodd writes no rules into it. To have them back, delete the file, then ${fix}`);
     else if (state === 'edited') warn("Dodd's rules", `${CORE_RULES_FILE} was edited, or has a merge conflict in it, and gets no updates: move your changes to CLAUDE.md, delete the file, then ${fix}`);
     else if (newer) warn("Dodd's rules", `${newer}: update this Dodd. If the file is wrong, or you want this Dodd's rules, delete it, then ${fix}`);
     else if (own) info("Dodd's rules", `left as they are: ${own}`);

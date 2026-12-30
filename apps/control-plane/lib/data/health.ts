@@ -291,7 +291,7 @@ function knowledgeChecks(titles: Map<string, string>, gap: (source: string, reas
   const kb = (bytes: number) => `${Math.round(bytes / 1024)} KB`;
   const memory = r.instructions.memoryIndex;
   const rules = {
-    twice: ["Dodd's rules load twice", "CLAUDE.md brings them, too, beside .claude/rules/dodd-core.md. Take one of them away, with its line in CLAUDE.md."],
+    twice: ["Dodd's rules load twice", "CLAUDE.md brings them, too, beside .claude/rules/dodd-core.md. Take them, or the line that brings them, out of CLAUDE.md."],
     stale: ["Dodd's rules are not the ones of this version", "The next update writes them again, unless a link or your own import stands in the way; doctor.mjs says which."],
     newer: ["Dodd's rules are newer than this Dodd", "Update this Dodd. Until then the file stays as it is. If it is wrong, or you want this version's rules, delete .claude/rules/dodd-core.md; the next update writes it again."],
     edited: ["Dodd's rules were edited in this workspace, or have a merge conflict", "No update replaces them. Move your changes to CLAUDE.md and delete .claude/rules/dodd-core.md; the next update writes it again."],

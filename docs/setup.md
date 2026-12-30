@@ -266,6 +266,7 @@ The first line of the file names the Dodd that wrote it. What happens to a file 
 | --- | --- |
 | From an older Dodd, or from the same version with other rules, not edited | write it again |
 | From a newer Dodd (another computer, or after a rollback) | leave it and say so. Update this Dodd; it writes the file again once it has caught up |
+| Holds only its first line | leave it: [that is how you do without the rules](#to-do-without-dodds-rules) |
 | Edited, or with a Git merge conflict | leave it; doctor and Health say so. Move your text to `CLAUDE.md`, delete the file, run `migrate.mjs --apply` |
 | This Dodd's rules, with a damaged or missing first line | repair the line |
 
@@ -278,12 +279,22 @@ What the first update does with the line in `CLAUDE.md` that imported the rules 
 | Untouched | It imports `.claude/rules/dodd-core.md` now. The rest of `CLAUDE.md` stays |
 | Another path to a `CLAUDE.core.md` of Dodd, or one that leads nowhere | The same. In a workspace where the path led nowhere, the rules are there again |
 | Removed | `CLAUDE.md` stays. The rules load all the same, from the new file |
-| Removed on purpose, to do without Dodd's rules | The same, so they are back. To do without them, delete everything below the first line of `.claude/rules/dodd-core.md`: no update writes over that |
 | Leads to your own version of the rules, or they stand in `CLAUDE.md` as text | Nothing changes, and no file is written. Your version is known by its name `CLAUDE.core.md` or by the title `# Dodd — AI Operations Center` |
-| Leads to another file, which imports Dodd's | Nothing changes, and no file is written. Claude Code still asks about outside files, and after a No the rules are missing |
-| Untouched, but the rules also load from another place: `CLAUDE.local.md`, a rules file of yours, `~/.claude/CLAUDE.md` or a folder above | Nothing changes, and no file is written: they would load twice. Imports in a folder above count only after a Yes to outside files |
+| Leads to another file, which imports Dodd's | `CLAUDE.md` stays. The file is written, so the rules load twice. Doctor names the other file |
+
+The file is written also when the rules load from another place, for example `~/.claude/CLAUDE.md`, a folder above or a rules file of yours. Then they load twice. Doctor names that file: take the rules out of it.
 
 If you import your own version later, beside the file, both load: doctor, Health and the next update say so. Take one of them away, with its line in `CLAUDE.md`.
+
+#### To do without Dodd's rules
+
+Put a `.claude/rules/dodd-core.md` into the workspace that holds only this line, before or after the update that brings the file:
+
+```
+<!-- Dodd's own rules -->
+```
+
+If the file is there already, delete everything below its first line. No update, `dodd setup`, `migrate.mjs` or sync writes over such a file. A line in `CLAUDE.md` that imports Dodd's `CLAUDE.core.md` is changed to the file by the update, so no rules load through it; the rest of `CLAUDE.md` stays. Your own version of the rules in `CLAUDE.md` still loads. To have the rules again, delete the file and run `node <core>/ops/scripts/migrate.mjs --ws <workspace> --apply`.
 
 **Status line.** `dodd sync claude-code` also sets a status line: model, folder, context used, and each usage limit with the
 time until it resets. A status line you already have keeps running inside it, and `--undo` puts it back alone. It stores the limits for the
