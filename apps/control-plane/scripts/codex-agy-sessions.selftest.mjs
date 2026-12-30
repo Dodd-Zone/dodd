@@ -110,7 +110,7 @@ test("values are hidden in the arguments of a call, in notes and in names, in ev
   // Few in one session, since a long timeline is cut.
   for (let from = 0; from < SECRET_TEXTS.length; from += 40) {
     const some = SECRET_TEXTS.slice(from, from + 40);
-    agy("spellings", "Spellings", ...some.map(([, text]) => agyAnswer({ tool_calls: [{ name: "call_mcp_tool", args: { ServerName: "s", Arguments: JSON.stringify({ note: text }) } }, { name: "own", args: { note: JSON.stringify(text) } }] })));
+    agy("spellings", "Spellings", ...some.map(([, text]) => agyAnswer({ tool_calls: [{ name: "call_mcp_tool", args: { ServerName: "s", Arguments: JSON.stringify({ note: text }) } }, { name: "own", args: { note: JSON.stringify({ note: text }) } }] })));
     codex("spellings", ...some.flatMap(([, text], i) => [note(text), note(JSON.stringify({ status: { completed: text } })), item(3, { type: "function_call", name: "f", call_id: `c${i}`, arguments: JSON.stringify({ about: { note: text } }) })]));
     const inputs = read("agy", "--detail", "spellings").toolCalls.map((call) => call.input);
     const { messages, toolCalls } = read("codex", "--detail", "spellings");
@@ -122,6 +122,13 @@ test("values are hidden in the arguments of a call, in notes and in names, in ev
     });
   }
   assert.deepEqual(shown, []);
+});
+
+test("arguments that go very deep don't stop the reader", () => {
+  const deep = `${'{"a":'.repeat(6000)}1${"}".repeat(6000)}`;
+  agy("deep", "Deep", agyAnswer({ tool_calls: [{ name: "call_mcp_tool", args: { ServerName: "s", Arguments: deep } }] }));
+  codex("deep", item(3, { type: "function_call", name: "f", call_id: "c", arguments: deep }));
+  for (const from of ["agy", "codex"]) assert.equal(read(from, "--detail", "deep").toolCalls.length, 1);
 });
 
 test("a value whose name stands in a tag is hidden, and the words of a note stay", () => {

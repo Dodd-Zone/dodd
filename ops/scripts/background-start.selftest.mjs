@@ -166,6 +166,8 @@ async function unit() {
     ['a line that goes on', 'login --token \\\n  zorblat x', 'zorblat'],
     ['a list of one process among lines of another', '[web] tokens:\n[mcp] ready\n[web] - zorb1\n[mcp] ready\n[web] - zorb2', 'zorb1', 'zorb2'],
     ['a list with numbers and a comment', 'tokens: # home\n1. zorb1\n# work\n2. zorb2', 'zorb1', 'zorb2'],
+    ['a name below a name that has no value yet', 'DB_PASSWORD :=\nAPI_TOKEN := zorblat', 'zorblat'],
+    ['a long value on four lines', `API_TOKEN=${'t5Yb'.repeat(15)}\n${'q7Rm'.repeat(15)}\n${'k2Wd'.repeat(15)}\nmZ7wQ2x==`, 't5Yb', 'q7Rm', 'k2Wd', 'mZ7wQ2x'],
     ['a value cut by a line end', 'password: "violet\n  harbour lantern"', 'harbour', 'lantern'],
   ]) {
     const seen = [], masker = lineMasker((l) => seen.push(l));

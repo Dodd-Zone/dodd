@@ -100,7 +100,7 @@ const B = "\\s{0,200}";
  * and the line of a table count only for a value that is made like a secret.
  */
 const NAMED = new RegExp(
-  `(?<![\\w.-])([\\w.-]+)(?:(${Q})[\\])]{0,2}|\\}(?<=\\$\\{env:[\\w.]{1,80}\\}))?((?:\\?|\\*{1,3}|\\\\{1,8}|${B})(?:[-=]>|→|:=|[!=]?={1,2}|:|\\|\\||\\?\\?|(?<!\\w)or(?=\\s)|\\|)(?:\\*{1,3}(?=\\s))?${B}(?:[|>][+-]?[ \\t]{0,9}\\r?\\n${B}|(?:[\\\\^](?:[ \\t]{0,20}\\r?\\n|[ \\t])[ \\t]{0,40}){1,3}|\`(?:[ \\t]{0,20}\\r?\\n[ \\t]{0,40}|[ \\t]{1,40}(?=["'$])))?|%3[AD]|>|[\\s,]{1,40}(?:${Q})?value(?:${Q})?${B}[:=]${B}|${B},${B}(?=${Q}))`,
+  `(?<![\\w.-])([\\w.-]+)(?:(${Q})[\\])]{0,2}|\\}(?<=\\$\\{env:[\\w.]{1,80}\\}))?((?:\\?|\\*{1,3}|\\\\{1,8}|${B})(?:[-=]>|→|:=|[!=]?={1,2}|:|\\|\\||\\?\\?|(?<!\\w)or(?=\\s)|\\|)(?:\\*{1,3}(?=\\s))?${B}(?:[|>][+-]?[ \\t]{0,9}\\r?\\n${B}|\\\\{3,40}(?:r\\\\{1,20})?n[ \\t]{0,40}|(?:[\\\\^](?:[ \\t]{0,20}\\r?\\n|[ \\t])[ \\t]{0,40}){1,3}|\`(?:[ \\t]{0,20}\\r?\\n[ \\t]{0,40}|[ \\t]{1,40}(?=["'$])))?|%3[AD]|>|[\\s,]{1,40}(?:${Q})?value(?:${Q})?${B}[:=]${B}|${B},${B}(?=${Q}))`,
   "iy",
 );
 const IN_NAME = signs(/[\w.-]/);
@@ -446,7 +446,8 @@ function* named(text, _ids, inLists = false, late = false) {
     NAMED.lastIndex = first;
     const m = NAMED.exec(text);
     if (!m) continue;
-    const [all, found, quoteAfter, sign] = m;
+    const [, found, quoteAfter] = m;
+    let [all, , , sign] = m;
     // "x[32mpass=": the end of a colour code is no part of the name.
     const before = text[m.index - 1] ?? "";
     let name = /[[;]/.test(before) ? found.replace(/^\d{1,3}m(?=.)/, "") : found;
@@ -454,14 +455,20 @@ function* named(text, _ids, inLists = false, late = false) {
     if (before === "\\" && /^[nrt]./.test(name) && isSecretName(name.slice(1))) name = name.slice(1);
     const secret = isSecretName(name) || (SESSION_COOKIE.test(name) && /^\s*[:=]\s*$/.test(sign) && (name !== "sessionid" || (sign === "=" && !UUID.test(text.slice(m.index + all.length, m.index + all.length + 40))))) || (KEY_WORD.test(name) && BEFORE_KEY.test(text.slice(Math.max(0, m.index - 16), m.index)));
     if (!secret) continue;
+    const goesOn = BACKTICK.exec(sign)?.[0];
+    if (goesOn && !POWERSHELL.test(text.slice(Math.max(0, m.index - 64), m.index))) {
+      if (goesOn.includes("\n")) continue;
+      // In one line it opens a quote.
+      all = all.slice(0, -goesOn.length);
+      sign = sign.slice(0, -goesOn.length);
+    }
     const at = m.index + all.length;
     const file = FILE_NAME.test(name) && sign.includes(":");
     if (sign === ":" && file && isPlace(text.slice(at, at + AHEAD))) continue;
     if (sign === ">" && text[m.index - 1] !== "<") continue;
-    if (BACKTICK.test(sign) && !POWERSHELL.test(text.slice(Math.max(0, m.index - 64), m.index))) continue;
     // A line that goes on is read last (namedLate): the next one may be a command or a name with a value of its own.
     if (!inLists && READS_ON.test(sign) !== late) continue;
-    if (late && !HEADER_NAME.test(name) && (sign.includes("\n") || NAME_GOES_ON.test(text.slice(at, at + 200))) && startsWithName(text, at)) continue;
+    if (late && !HEADER_NAME.test(name) && (sign.includes("\n") || (!PHRASE_NAME.test(name) && NAME_GOES_ON.test(text.slice(at, at + 200)))) && startsWithName(text, at)) continue;
     const ahead = text.slice(at, at + AHEAD);
     if (inLists && !LIST.test(ahead) && !LIST_IN_LINE.test(ahead)) continue;
     const plainSign = sign.replace(READS_ON, sign.includes("\n") && LIST.test(ahead) && listAt(text, at) ? "\n" : "");
@@ -481,7 +488,7 @@ function* named(text, _ids, inLists = false, late = false) {
 
 // ---- values without a sign -----------------------------------------------------------------
 // A value may begin with "-" itself: then it is long enough and holds more than small letters, as no flag after it does.
-const FLAG = /(?<![\w-])(--?[A-Za-z][\w.-]{0,80})((?:(?:[ \t]{0,20}[\\^]|[ \t]{1,20}`)[ \t]{0,20}\r?\n[ \t]{0,40}){1,3}|[ \t]{0,20}\r?\n[ \t]{0,40}|[ \t]{1,20}[\\^][ \t]{1,40}|[ \t]{1,20}(?![\\^][ \t]|[\\`^]\r?\n))(?=[^\s-]|-[^\s-]\S{5})/g;
+const FLAG = /(?<![\w-])(--?[A-Za-z][\w.-]{0,80})((?:(?:[ \t]{0,20}[\\^]|[ \t]{1,20}`)[ \t]{0,20}\r?\n[ \t]{0,40}){1,3}|[ \t]{0,20}\\{3,40}(?:r\\{1,20})?n[ \t]{0,40}|[ \t]{0,20}\r?\n[ \t]{0,40}|[ \t]{1,20}[\\^][ \t]{1,40}|[ \t]{1,20}(?![\\^][ \t]|[\\`^]\r?\n))(?=[^\s-]|-[^\s-]\S{5})/g;
 const QUOTED_LINE = /^(["'`])[^\n]{0,280}?\1[,;)\]}]{0,4}[ \t]{0,9}(?:\r?\n|$)/;
 /** A bracket, the end of a block in a shell, a version, a task or an address, alone in a line below an option. */
 const NO_BELOW = /^(?:[^A-Za-z0-9]+|done|fi|esac|else|then|end|exit|EOF|v?\d+(?:\.\d+)+\W?|[A-Z]{1,6}-\d{1,6}\W?|[a-z]{2,10}:\/\/[^\s@]*)$/;
@@ -522,7 +529,7 @@ function* flags(text, _ids, late = false) {
 }
 
 /** Blanks, and the sign of a line that goes on. */
-const GAP = "(?:\\s|[\\\\^`](?=\\s))";
+const GAP = "(?:\\s|[\\\\^`](?=\\s)|\\\\{3,40}(?:r\\\\{1,20})?n[ \\t]{0,40})";
 const SECURE = `ConvertTo-SecureString${GAP}{1,60}(?:-(?:String|AsPlainText|Force)${GAP}{1,60}){0,3}`;
 /** Commands and statements in which the password has no name of its own. */
 const COMMAND = new RegExp(`\\b${SECURE}(?=["'])|\\bsshpass${GAP}{1,60}-p${GAP}{0,60}(?=\\S)|\\b(?:mysql|mariadb)[\\w-]{0,10}(?:\\.exe)?\\s(?:(?:[^\\n|;&]|(?<=[\\\\^\`][ \\t\\r]{0,9})\\n){0,200}?\\s)??-p(?=[^\\s-])|\\bIDENTIFIED\\s{1,9}(?:WITH\\s{1,9}\\S{1,40}\\s{1,9})?(?:BY|AS)\\s{1,9}(?:PASSWORD\\s{1,9})?(?=["'])`, "gi");

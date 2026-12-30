@@ -72,24 +72,27 @@ export function maskLine(line, { secrets = [], roots = [] } = {}) {
 /** Reads the lines of one prefix, and gives what a line shows when the ones before it are known too. */
 function together() {
   let before = [];
+  let height = 0; // how many lines those are when they are masked
   let others = 0; // lines since the last one with a piece of a name, without those of a list
-  return (body) => {
-    let shown = body;
+  return (body, own) => {
+    let shown = own;
     if (before.length) {
-      const lines = maskSecrets([...before, body].join('\n'), () => MASK).split('\n');
-      // Fewer lines: a value reaches from a line above into this one, and ends here.
-      if (lines.length <= before.length) {
-        before = [];
-        return MASK;
-      }
-      shown = lines.at(-1);
+      const masked = (last) => maskSecrets([...before, last].join('\n'), () => MASK).split('\n');
+      const lines = masked(body).length;
+      // No line more: a value reaches from a line above into this one.
+      shown = lines <= height ? MASK : masked(own).at(-1);
+      height = lines;
       if (CUT.test(before.at(-1)) && /^\s*\S+\s*$/.test(body)) shown = MASK;
     }
     if (PIECE.test(body)) others = 0;
     else if (!before.length) return shown;
     else if (!GOES_ON.test(body)) others++;
+    if (!before.length) height = maskSecrets(body, () => MASK).split('\n').length;
     before.push(body);
-    if (others > 3 || before.length > MAX_LINES || before.reduce((sum, { length }) => sum + length, 0) > MAX_CHARS) before = PIECE.test(body) ? [body] : [];
+    if (others > 3 || before.length > MAX_LINES || before.reduce((sum, { length }) => sum + length, 0) > MAX_CHARS) {
+      before = PIECE.test(body) ? [body] : [];
+      height = 1;
+    }
     return shown;
   };
 }
@@ -111,8 +114,9 @@ export function lineMasker(emit, options = {}) {
     const text = plain(raw), [head, prefix] = PREFIX.exec(text), body = text.slice(head.length);
     if (!body.trim()) return;
     if (!readers.has(prefix) && readers.size < 50) readers.set(prefix, together());
-    const shown = readers.get(prefix)?.(body) ?? body;
-    emit(asked.delete(prefix) ? head + MASK : maskLine(shown === body ? raw : head + shown, options));
+    // Masked by itself first: the lines above may take its name for their value, and then its own value would stay.
+    const own = maskLine(body, options), shown = readers.get(prefix)?.(body, own) ?? own;
+    emit(asked.delete(prefix) ? head + MASK : maskLine(shown === own ? raw : head + shown, options));
     if (asked.size < 50 && ASKS.test(body.slice(-200))) asked.add(prefix);
   };
   const push = (text) => {
