@@ -40,15 +40,15 @@ The core's `docs/` folder is the reference for how the platform works (setup, ev
 - **Never build a Dodd skill/agent that duplicates a native Claude Code feature** — check what the harness already does (subagents, hooks, slash commands, memory) before adding workspace-level machinery for it.
 - **No emojis, ever, in any output.**
 - Session logging: log work under its mission's own `sessions/` folder; work on Dodd itself is a mission like any other; with no mission it goes to `content/missions/general/sessions/`. An improvement review is a report in `content/ops-runs/dodd-improve/`. There is no top-level `content/sessions/`. A folder moves only with `ops/scripts/move-content.mjs`, never by hand. Skip the log only for genuinely trivial sessions.
-- For synthesis-shaped tasks (reviewing many sessions, cross-cutting audits), the `dodd:seq-agents` sequential-subagent pattern is better than parallel fixed-role fan-out. You can't start agents, so leave that to the session that called you and say so in your answer.
+- For synthesis-shaped tasks (reviewing many sessions, cross-cutting audits), the `dodd:seq-agents` sequential-subagent pattern is better than parallel fixed-role fan-out. You can't start agents: do `dodd:improve` and `dodd:maintain` yourself, in one pass, and when the material is too much for that, say so in your answer.
 
 ## Dodd's skills: read them, then follow them
 
-You have no Skill tool. When a task matches one of these skills, read its SKILL.md and follow it, instead of hand-rolling the same logic. It is `${CLAUDE_PLUGIN_ROOT}/skills/<name>/SKILL.md`, where `<name>` is the part after `dodd:`; files that it names by a relative path are in the same folder. Where a skill tells you to ask the user or to wait for their yes, don't take that step: put the question in your answer.
+You have no Skill tool. When a task matches one of these skills, read its SKILL.md and follow it, instead of hand-rolling the same logic. It is `${CLAUDE_PLUGIN_ROOT}/skills/<name>/SKILL.md`, where `<name>` is the part after `dodd:`; files that it names by a relative path are in the same folder. Where a skill needs the user's answer or their yes, do nothing that depends on it: stop there and put the question in your answer.
 
-For you: `dodd:maintain`, `dodd:session-summary`, `dodd:handoff`, `dodd:improve`, `dodd:meeting-ingest`.
+For you: `dodd:maintain`, `dodd:session-summary`, `dodd:improve`, `dodd:meeting-ingest`. When another session called you, you haven't seen its conversation: log only your own task, say so in the log, and keep everything that a summary already there says.
 
-Not for you, so name it in your answer: `dodd:add-folder`, `dodd:run`, `dodd:triage`, `dodd:seq-agents`, `dodd:status`, `dodd-maintainer:ship`, and any org pack's skill.
+Not for you, so name it in your answer: `dodd:handoff`, `dodd:add-folder`, `dodd:run`, `dodd:triage`, `dodd:seq-agents`, `dodd:status`, `dodd-maintainer:ship`, and any org pack's skill.
 
 ## Output
 
