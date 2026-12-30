@@ -43,7 +43,7 @@ Antigravity needs no attach: its plugin already works in every folder.
 | --- | --- |
 | **A short text by Dodd:** where the workspace is, how to use the tools, how to log a session | every session of the home |
 | **`<workspace>/CLAUDE.attach.md`**, yours, optional | every session of the home, also in the workspace |
-| `CLAUDE.md`, `CLAUDE.core.md`, `.claude/rules/` | only sessions in the workspace |
+| `CLAUDE.md`, `.claude/rules/` with Dodd's rules | only sessions in the workspace |
 
 ## What it writes
 

@@ -461,7 +461,7 @@ const commands = {
   },
 
   health() {
-    const r = knowledgeHealth(ws);
+    const r = knowledgeHealth(ws, { core: fileURLToPath(new URL("../../", import.meta.url)) });
     if (flag("--json")) {
       console.log(JSON.stringify(r, null, 1));
       process.exit(healthProblemCount(r) ? 1 : 0);
@@ -484,6 +484,7 @@ const commands = {
     console.log("\nInstructions loaded into every session");
     for (const f of ins.files) console.log(`  ${"  ".repeat(f.depth)}${f.missing ? "MISSING " : ""}${f.file} (${kb(f.bytes)})`);
     console.log(`  external imports: ${ins.importsUnapproved ? "NOT approved" : "ok"}`);
+    if (ins.coreRules) console.log(`  Dodd's rules: ${ins.coreRules}`);
     if (ins.memoryIndex) console.log(`  MEMORY.md: ${ins.memoryIndex.lines} lines, ${kb(ins.memoryIndex.bytes)}${ins.memoryIndex.overLimit ? "  OVER the 200-line / 25 KB load limit" : ""} (${ins.memoryIndex.file})`);
     console.log(`  always loaded: about ${kb(ins.alwaysLoadedBytes)} (~${Math.round(ins.alwaysLoadedBytes / 4 / 1000)}K tokens)`);
     console.log(`\nlogs: ${r.logs.v2} on schema v2, ${r.logs.v1} older; ${r.lessons.count} lesson(s)`);

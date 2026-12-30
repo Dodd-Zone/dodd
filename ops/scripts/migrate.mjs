@@ -15,7 +15,8 @@
 // --apply shows the plan and asks first (unless --yes) and makes one run: every write
 // is journaled in <state>/migrations/runs/<run id>/ (lib/migration-runs.mjs), a failed
 // run is reverted, and <state>/migrations.json records what ran with its run id.
-// --txn <id> names the update transaction a run belongs to (upgrade.mjs passes it). Migrations that need consent (they change user-level
+// --txn <id> names the update transaction a run belongs to, and --rules-later leaves the lines about Dodd's rules
+// (lib/core-rules-said.mjs) to the caller (upgrade.mjs passes both). Migrations that need consent (they change user-level
 // settings, or need a dry run read first) only run when named with --apply <id>.
 // --home, --allow-running and --migrations <dir> are for tests (a fake home, no process check, a folder of
 // fixture migrations instead of <core>/migrations).
@@ -23,6 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
+import { rulesTwice, rulesWritten } from './lib/core-rules-said.mjs';
 import { JOURNALED_FROM, applyRun, loadMigrations, makeContext, migrationStatus, revertMigrationRun, skipMigration } from './lib/migrations.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -63,7 +65,12 @@ async function confirm(question) {
 async function run(list) {
   const r = await applyRun(ctx, list, { coreVersion: version, txn: opt('--txn') ?? null });
   for (const x of r.results) console.log(`\n== ${x.id}\n  done${x.changed.length ? `: ${x.changed.join(', ')}` : ''}`);
-  if (r.ok) return console.log(`\nRun ${r.run} (undo: migrate.mjs --revert ${r.run})`);
+  if (r.ok) {
+    console.log(`\nRun ${r.run} (undo: migrate.mjs --revert ${r.run})`);
+    // upgrade.mjs says it itself, at the end: until then its update can still go back.
+    if (!flag('--rules-later')) for (const line of rulesWritten(WS, r.run)) console.log(line);
+    return;
+  }
   console.log(`\n== ${r.failed}`);
   const undone = r.revert.state === 'reverted' ? 'every write of this run was undone' : `these files changed since and were left alone: ${r.revert.conflicts.join(', ')}`;
   fail(`${r.failed} failed${r.error.code ? ` (${r.error.code})` : ''}: ${r.error.message}\nRun ${r.run} was reverted (${r.revert.state}): ${undone}. Nothing after it ran.`);
@@ -79,7 +86,7 @@ if (opt('--revert')) {
   try { r = revertMigrationRun(WS, id); } catch (e) { fail(e.message); }
   if (r.state === 'reverted') console.log(`Run ${id} reverted; its migrations are pending again.`);
   else {
-    console.error(`Run ${id} is partial: changed since the run, left alone:\n  ${r.conflicts.join('\n  ')}`);
+    console.error([`Run ${id} is partial: changed since the run, left alone:\n  ${r.conflicts.join('\n  ')}`, rulesTwice(WS, CORE)].filter(Boolean).join('\n'));
     process.exit(1);
   }
   process.exit(0);

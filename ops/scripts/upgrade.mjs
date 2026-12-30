@@ -91,6 +91,7 @@ import { GIT_MAX_BUFFER, gitFailure } from './lib/git-status.mjs';
 import { keepChanges, keepCommits, undoHalfway } from './lib/way-back.mjs';
 import { installedRevision, recordCliUpgrade, writeReceiptAtomic } from './lib/update-receipts.mjs';
 import { codexMisfits, codexText } from './lib/codex-doctor-rows.mjs';
+import { rulesNews } from './lib/core-rules-said.mjs';
 import { cacheGcPlan, gcPlan, liveLeases, parseVersionDir, prepareArtifactVersion, prepareVersion, readState, removeExtractLeftovers, removeVersionDir, samePath, smokeMcp, takeInstallLock, versionDirName, versionInfo } from './lib/versions.mjs';
 import { CORE_REPO, readManifest } from './lib/release-artifact.mjs';
 import { nodeFloor } from './lib/node-floor.mjs';
@@ -282,7 +283,7 @@ async function migrateWith(toCore, txnId, coreMoved) {
   if (!coreMoved) return { ok: true, run: null };
   say(`\nMigrating the workspace ${WS}:`);
   // stdin stays the terminal's (a migration may ask); what it prints is shown as it comes and kept for the log.
-  const mig = await runTee(process.execPath, [path.join(toCore, 'ops', 'scripts', 'migrate.mjs'), '--ws', WS, '--apply', '--txn', txnId, ...(flag('--yes') ? ['--yes'] : [])]);
+  const mig = await runTee(process.execPath, [path.join(toCore, 'ops', 'scripts', 'migrate.mjs'), '--ws', WS, '--apply', '--txn', txnId, '--rules-later', ...(flag('--yes') ? ['--yes'] : [])]);
   for (const line of mig.output.replace(/\r/g, '').trimEnd().split('\n')) if (line.trim()) out.push(hidden(`  ${line}`));
   say(mig.status === 0 ? '  migrations: done (any that need your yes are listed above)' : `  migrations: FAILED (exit ${mig.status}, see above)`);
   return { ok: mig.status === 0, run: runOfTxn(WS, txnId), error: `workspace migrations exited ${mig.status}` };
@@ -293,6 +294,8 @@ let codexRows = [];
 function sayCodex() {
   if (codexRows.length) say(codexText(codexRows));
 }
+/** What the update did to Dodd's rules in the workspace; only now, when nothing before the commit goes back any more. */
+const rulesOf = (j) => (coreMovedIn(j) ? rulesNews(WS, j.to.repos.find((r) => r.role === 'core').dir, j.migrationRun) : []);
 function doctorWith(toCore) {
   say('\nChecking the install (doctor.mjs):');
   const doc = spawnSync(process.execPath, [path.join(toCore, 'ops', 'scripts', 'doctor.mjs'), '--ws', WS, ...(opt('--port') ? ['--port', String(DASH_PORT)] : [])], { encoding: 'utf8' });
@@ -391,6 +394,7 @@ if (flag('--recover') || (PHASE && PHASE !== 'prepare')) {
     if (receiptError) say(`Doctor found problems (the update is not affected): ${receiptError}`);
     process.exitCode = 0;
     sayCodex();
+    for (const line of rulesOf(j)) say(line);
     say(`Transaction ${t.txn.id} verified: start the dashboard, then --phase finalize.`);
   } else if (PHASE === 'finalize') {
     finalize(t.txn, { gc: () => gcNow(t.txn.root) });
@@ -790,11 +794,13 @@ doctorWith(committed.to.repos.find((r) => r.role === 'core').dir);
 finalize(txn, { gc: () => {} });
 
 say('');
+const rules = rulesOf(committed);
 if (notes.length) {
   say('Do these by hand (upgrade notes):');
   for (const n of notes) say(`\n### ${n.label}${n.source === 'CHANGELOG.md' ? '' : ` (${n.source})`}\n\n${n.notes}`);
-} else say(codexRows.length ? 'No upgrade notes.' : 'No upgrade notes: nothing to do by hand.');
+} else say(codexRows.length || rules.length ? 'No upgrade notes.' : 'No upgrade notes: nothing to do by hand.');
 sayCodex();
+for (const line of rules) say(line);
 gcNow(VINFO?.root);
 say('\nThen restart the dashboard (dodd start --restart).');
 receiptState = receiptError ? 'failed' : 'updated';

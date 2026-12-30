@@ -277,6 +277,17 @@ const piece = (res, name) => res.pieces.find((p) => p.piece === name);
 
   // Pack-less, the same workspace fits the default cap.
   fs.writeFileSync(path.join(ws, 'CLAUDE.md'), fs.readFileSync(path.join(ws, 'CLAUDE.md'), 'utf8').replace(PACK_IMPORT, ''));
+  // Dodd's rules as a file in the workspace: in AGENTS.md once, imported or not.
+  const claudeMd = fs.readFileSync(path.join(ws, 'CLAUDE.md'), 'utf8');
+  const RULES = path.join(ws, '.claude', 'rules', 'dodd-core.md');
+  put(RULES, '# Copied rules\n');
+  for (const [how, line] of [['not imported', ''], ['imported', '@.claude/rules/dodd-core.md']]) {
+    fs.writeFileSync(path.join(ws, 'CLAUDE.md'), claudeMd.replace('@../core/CLAUDE.core.md', line));
+    const b = buildAgentsMd(ws, core, { home: tmp });
+    check(`Dodd's rules file, ${how}: in AGENTS.md once, and a source`, b.text.split('# Copied rules').length === 2 && !b.issues.length && b.sources.filter((s) => s.rel === '.claude/rules/dodd-core.md').length === 1, b.sources);
+  }
+  fs.rmSync(RULES);
+  fs.writeFileSync(path.join(ws, 'CLAUDE.md'), claudeMd);
   check('a pack-less workspace fits 32 KiB', buildAgentsMd(ws, core, { home: tmp }).bytes < 32768);
 }
 

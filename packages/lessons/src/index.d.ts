@@ -372,12 +372,14 @@ export interface KnowledgeHealth {
     files: { file: string; bytes: number; missing: boolean; depth: number }[];
     missingImports: string[];
     importsUnapproved: boolean;
+    /** Dodd's rules in this workspace, compared with the core's file; null without `core`, or when they can't be compared. */
+    coreRules: "ok" | "twice" | "stale" | "newer" | "edited" | "missing" | null;
     claudeBytes: number;
     memoryIndex: { file: string; lines: number; bytes: number; overLimit: boolean } | null;
     alwaysLoadedBytes: number;
   };
 }
-export function knowledgeHealth(ws: string, opts?: { now?: number; memDir?: string; linkExists?: ((name: string) => boolean) | null; staleDays?: number; /** For a caller that has the text of a file already. */ readText?: (file: string) => string }): KnowledgeHealth;
+export function knowledgeHealth(ws: string, opts?: { now?: number; memDir?: string; linkExists?: ((name: string) => boolean) | null; staleDays?: number; /** The core's folder. */ core?: string; /** For a caller that has the text of a file already. */ readText?: (file: string) => string }): KnowledgeHealth;
 export function healthProblemCount(r: KnowledgeHealth): number;
 
 // ---- the monthly maintenance review (review.mjs; docs/lessons.md, "The monthly maintenance review")

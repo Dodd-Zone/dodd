@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { approveCurrentLessons, currentSetPreview } from "@dodd/lessons";
+import { writeRules } from "./core-rules.mjs";
 
 // The day here, as the page counts it (not the one of UTC).
 const day = (ago) => new Date(Date.now() - ago * 86_400_000).toLocaleDateString("sv");
@@ -65,6 +66,7 @@ function approveLessons(ws) {
 /** `outside`: a folder beside the workspace, for a skill that leads out of it. */
 export function writeHealth(ws, outside) {
   for (const [rel, text] of Object.entries(files())) put(ws, rel, text);
+  writeRules(ws);
   put(outside, "SKILL.md", "# Outside\n");
   fs.mkdirSync(path.join(ws, ".claude", "skills"), { recursive: true });
   fs.symlinkSync(outside, path.join(ws, ".claude", "skills", "outside"), "junction");
@@ -75,5 +77,6 @@ export function writeHealth(ws, outside) {
 /** A workspace in which nothing is wrong. */
 export function writeSound(ws) {
   put(ws, "CLAUDE.md", "Rules.\n");
+  writeRules(ws);
   put(ws, "content/missions/pulse-metrics/README.md", md("title: PULSE metrics\nstatus: active"));
 }

@@ -12,8 +12,8 @@ In the paths below, `<org>` is the folder that holds everything:
   packages/my-pack/  <pack>, optional
 ```
 
-The names are yours to choose. The workspace finds the others by relative paths (the `CLAUDE.md`
-imports, `moduleRoots`), and a core that isn't named `dodd-core` needs the `DODD_CORE` environment
+The names are yours to choose. The workspace finds the others by relative paths (a pack's `CLAUDE.md`
+import, `moduleRoots`), and a core that isn't named `dodd-core` needs the `DODD_CORE` environment
 variable. To move a folder later, see [Moving folders](maintenance.md#moving-folders).
 
 ## Install
@@ -144,9 +144,11 @@ Copy `templates/workspace/` into the org folder and edit:
 
 | File | What to change |
 | --- | --- |
-| `CLAUDE.md` | The `@` line: the path of `<core>/CLAUDE.core.md`. Add `@<pack>/CLAUDE.fragment.md` for a pack. |
+| `CLAUDE.md` | Your notes. Add `@<pack>/CLAUDE.fragment.md` for a pack. |
 | `.claude/settings.json` | The marketplace `path`: the **absolute** path of `<core>`. |
 | `dodd.config.yaml` | `identity.name`, then your settings ([configuration.md](configuration.md)). |
+
+Then run `node <core>/ops/scripts/migrate.mjs --ws <workspace> --apply`: it writes Dodd's rules to `.claude/rules/dodd-core.md`.
 
 Leave `start.bat`, `start.sh`, `open.bat` and `open.sh` as they are: with an edited one `dodd start`, `status`,
 `stop`, `open` and `update` only name the file and say what to do. They never overwrite it. Settings go into [environment variables](configuration.md#environment-variables). If you make the
@@ -246,10 +248,42 @@ server to a repository's `.mcp.json`.
 The `dodd` plugin (the `dodd:*` skills, the `dodd:admin` agent and the hooks) loads in Claude Code sessions that start in
 the workspace, through its `.claude/settings.json`. `/plugin` lists it as enabled.
 
-- At the first start Claude Code asks **"Allow external CLAUDE.md imports?"** and preselects No. Choose Yes: the import is
-  Dodd's rules, `<core>/CLAUDE.core.md`. `/memory` shows what was loaded.
+- **Dodd's rules** are in `<workspace>/.claude/rules/dodd-core.md`, a copy of `<core>/CLAUDE.core.md`, and load without a question.
+  Your rules go into `CLAUDE.md`. In a workspace under Git, commit the file. `/memory` shows what was loaded. What an update does with it: [below](#dodds-rules-and-updates).
+- **A pack's rules** are outside the workspace, so Claude Code asks **"Allow external CLAUDE.md file imports?"** at the first start and preselects No.
+  Choose Yes. It doesn't ask again: after a No, switch on "External CLAUDE.md includes" in `/config` and start a new session.
 - After an update of a profile with an older copy, run `claude plugin update dodd@dodd` and restart Claude Code.
 - For sessions in any folder, use [attach](attach.md): `dodd sync claude-code --attach`, once. What works there, for each agent: [the table](attach.md#what-works-in-any-folder).
+
+### Dodd's rules and updates
+
+An update writes `.claude/rules/dodd-core.md` again when the rules changed. `dodd update` says so at its end, with what is left to do: `git add` or a commit, and
+`dodd sync codex` or `dodd sync antigravity` for whoever uses them. The first update to a Dodd that has this file doesn't say it yet: the Dodd from before writes that screen. Its log has the lines.
+
+The first line of the file names the Dodd that wrote it. What happens to a file that is there already:
+
+| The file | An update, `dodd setup` and `migrate.mjs` |
+| --- | --- |
+| From an older Dodd, or from the same version with other rules, not edited | write it again |
+| From a newer Dodd (another computer, or after a rollback) | leave it and say so. Update this Dodd; it writes the file again once it has caught up |
+| Edited, or with a Git merge conflict | leave it; doctor and Health say so. Move your text to `CLAUDE.md`, delete the file, run `migrate.mjs --apply` |
+| This Dodd's rules, with a damaged or missing first line | repair the line |
+
+If a file from a newer Dodd is wrong, or you want the older rules after a rollback: delete it and run `node <core>/ops/scripts/migrate.mjs --ws <workspace> --apply`.
+
+What the first update does with the line in `CLAUDE.md` that imported the rules (`@../dodd-core/CLAUDE.core.md`):
+
+| The line | What happens |
+| --- | --- |
+| Untouched | It imports `.claude/rules/dodd-core.md` now. The rest of `CLAUDE.md` stays |
+| Another path to a `CLAUDE.core.md` of Dodd, or one that leads nowhere | The same. In a workspace where the path led nowhere, the rules are there again |
+| Removed | `CLAUDE.md` stays. The rules load all the same, from the new file |
+| Removed on purpose, to do without Dodd's rules | The same, so they are back. To do without them, delete everything below the first line of `.claude/rules/dodd-core.md`: no update writes over that |
+| Leads to your own version of the rules, or they stand in `CLAUDE.md` as text | Nothing changes, and no file is written. Your version is known by its name `CLAUDE.core.md` or by the title `# Dodd — AI Operations Center` |
+| Leads to another file, which imports Dodd's | Nothing changes, and no file is written. Claude Code still asks about outside files, and after a No the rules are missing |
+| Untouched, but the rules also load from another place: `CLAUDE.local.md`, a rules file of yours, `~/.claude/CLAUDE.md` or a folder above | Nothing changes, and no file is written: they would load twice. Imports in a folder above count only after a Yes to outside files |
+
+If you import your own version later, beside the file, both load: doctor, Health and the next update say so. Take one of them away, with its line in `CLAUDE.md`.
 
 **Status line.** `dodd sync claude-code` also sets a status line: model, folder, context used, and each usage limit with the
 time until it resets. A status line you already have keeps running inside it, and `--undo` puts it back alone. It stores the limits for the

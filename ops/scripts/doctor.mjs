@@ -61,6 +61,8 @@ import { listening } from './lib/action-runtime.mjs';
 import { foreignLauncher, launcherSentence } from './lib/launch-strategy.mjs';
 import { checkMcpBridge } from './lib/doctor-mcp-bridge.mjs';
 import { inspectInstructionImports, instructionReferences } from './lib/instruction-imports.mjs';
+import { CORE_RULES_FILE } from '../../packages/core-lib/src/core-rules.mjs';
+import { planCoreRules } from './lib/core-rules.mjs';
 import { coreDist, strayManifest } from '../../packages/core-lib/src/core-dist.mjs';
 import { artifactCoreRows } from './lib/doctor-artifact.mjs';
 import { gcPlan, installPath, isJunction, linkTarget, liveLeases, readState, samePath as sameReal, versionDirName, versionInfo, versionsRoot } from './lib/versions.mjs';
@@ -341,16 +343,25 @@ section = 'Workspace';
       if (launcher) bad('launchers', launcherSentence(launcher));
     } catch { bad('launchers', `not compared: ${path.join(CORE, 'templates', 'workspace')} is not complete, so this Dodd is damaged; install it again`); }
   }
+  try {
+    const { state, own, newer, twice } = planCoreRules(WS, CORE, { home: HOME });
+    const fix = 'node ops/scripts/migrate.mjs --apply';
+    if (twice) warn("Dodd's rules", twice);
+    else if (state === 'current') ok("Dodd's rules", `${CORE_RULES_FILE} is this core's`);
+    else if (state === 'edited') warn("Dodd's rules", `${CORE_RULES_FILE} was edited, or has a merge conflict in it, and gets no updates: move your changes to CLAUDE.md, delete the file, then ${fix}`);
+    else if (newer) warn("Dodd's rules", `${newer}: update this Dodd. If the file is wrong, or you want this Dodd's rules, delete it, then ${fix}`);
+    else if (own) info("Dodd's rules", `left as they are: ${own}`);
+    else warn("Dodd's rules", `${CORE_RULES_FILE} ${state === 'stale' ? 'has other rules than this Dodd' : state === 'foreign' ? "is not Dodd's" : 'is missing'}: ${fix}`);
+  } catch (e) { bad("Dodd's rules", `not compared: ${e.message}`); }
   const claudeMd = read(path.join(WS, 'CLAUDE.md'));
   if (claudeMd !== null) {
     const imports = instructionReferences(claudeMd).filter((r) => r.kind === 'import').map((r) => r.target);
-    if (!imports.length) warn('CLAUDE.md imports', 'no @ lines: the core instructions are not loaded (import <core>/CLAUDE.core.md)');
-    if (imports.length && !imports.some((p) => /CLAUDE\.core\.md$/.test(p))) warn('CLAUDE.md imports', 'none of them is CLAUDE.core.md');
-    if (QUICK) skip('imports approved', '--quick');
+    if (!imports.length) ok('CLAUDE.md imports', 'none');
+    else if (QUICK) skip('imports approved', '--quick');
     else {
       const r = nodeScript('lessons.mjs', ['imports', '--ws', WS]);
       if (r.status === 0 && /^ok/m.test(r.out)) ok('imports approved', lastLine(r.out));
-      else if (/NOT approved/.test(r.out)) bad('imports approved', 'NOT approved: start claude in the workspace once and accept the external-imports prompt');
+      else if (/NOT approved/.test(r.out)) bad('imports approved', 'NOT approved: start claude in the workspace once and accept the external-imports prompt; after a No it does not come again: turn on "External CLAUDE.md includes" in /config, then start a new session');
       else warn('imports approved', lastLine(r.out) || `lessons.mjs imports exited ${r.status}`);
     }
   }

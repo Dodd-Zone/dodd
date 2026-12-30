@@ -23,7 +23,7 @@ import {
   type QueueItem,
   type IntakeStatus,
 } from "@dodd/lessons";
-import { WORKSPACE_ROOT } from "@/lib/config";
+import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { textOf } from "@/lib/data/doc-cache";
 import { resolveWikiLink } from "@/lib/links";
 
@@ -73,6 +73,7 @@ export function getKnowledgeHealth(): { report: KnowledgeHealth; count: number }
   const report = knowledgeHealth(WORKSPACE_ROOT, {
     linkExists: (name) => resolveWikiLink(name) !== null,
     readText: (file) => textOf(file),
+    core: ROOT,
   });
   return { report, count: healthProblemCount(report) };
 }

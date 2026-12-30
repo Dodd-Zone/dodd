@@ -2,7 +2,7 @@
 
 > Personal command center for AI-assisted research, project orchestration, and creative work.
 
-These are the Dodd core instructions. A workspace's `CLAUDE.md` imports this file, then any org pack's `CLAUDE.fragment.md`, then adds its own notes. Org-specific jobs, agents, integrations and services live in the pack fragment, not here.
+These are the Dodd core instructions. A workspace has a copy of this file, `.claude/rules/dodd-core.md`, which each update writes again; its `CLAUDE.md` imports any org pack's `CLAUDE.fragment.md`, then adds its own notes. Org-specific jobs, agents, integrations and services live in the pack fragment, not here.
 
 This file holds only what every session needs. **How the platform works** is in the core's `docs/` (`setup.md`, `architecture.md`, `configuration.md`, `dashboard.md`, `tasks-and-mcp.md`, `jobs.md`, `modules-and-packs.md`, `lessons.md`, `maintenance.md`, `shipping.md`): read the relevant page before changing machinery or answering how something works.
 

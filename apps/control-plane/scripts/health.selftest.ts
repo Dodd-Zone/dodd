@@ -12,6 +12,7 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CORE_RULES_FILE, coreRulesText } from "@dodd/core-lib/core-rules";
 import { memoryDirFor } from "@dodd/lessons";
 import type { Health } from "../lib/health-checks";
 
@@ -48,11 +49,13 @@ async function readOne() {
 }
 
 const made: string[] = [];
+/** Dodd's rules, as setup writes them. */
+const RULES = coreRulesText(fs.readFileSync(new URL("../../../CLAUDE.core.md", import.meta.url), "utf8"));
 const temp = () => { const dir = fs.mkdtempSync(path.join(tmpdir(), "dodd-health-")); made.push(dir); return dir; };
 const workspace = (files: Record<string, string>) => {
   const ws = temp();
   fs.mkdirSync(path.join(ws, "content"), { recursive: true });
-  for (const [rel, text] of Object.entries(files)) {
+  for (const [rel, text] of Object.entries({ [CORE_RULES_FILE]: RULES, ...files })) {
     fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
     fs.writeFileSync(path.join(ws, rel), text);
   }
@@ -192,6 +195,23 @@ async function main() {
   await check("what would lie under a file in place of a folder is no second fault, whatever the system calls it", () => {
     const h = read(workspace({ "CLAUDE.md": "Rules.\n", "content/vault": "a file where the folder belongs\n" }), { HEALTH_LIKE_LINUX: "1" });
     assert.deepEqual(h.unread.map((u) => u.source), ["vault"]);
+  });
+
+  await check("a copy of Dodd's rules that is older, newer, edited or missing is named", () => {
+    const named = (files: Record<string, string>, drop = false) => {
+      const ws = workspace({ "CLAUDE.md": "Rules.\n", ...files });
+      if (drop) fs.rmSync(path.join(ws, CORE_RULES_FILE));
+      return byId(read(ws), "loaded-size").items.map((i) => i.title);
+    };
+    assert.deepEqual(named({}), []);
+    assert.deepEqual(named({ [CORE_RULES_FILE]: coreRulesText("older\n") }), ["Dodd's rules are not the ones of this version"]);
+    assert.deepEqual(named({ [CORE_RULES_FILE]: coreRulesText("newer\n", "99.0.0") }), ["Dodd's rules are newer than this Dodd"]);
+    assert.deepEqual(named({ [CORE_RULES_FILE]: `${RULES}mine\n` }), ["Dodd's rules were edited in this workspace, or have a merge conflict"]);
+    assert.deepEqual(named({}, true), ["Dodd's rules are missing"]);
+    // The migration leaves a linked folder and an own import alone: no promise without that.
+    const ws = workspace({ "CLAUDE.md": "Rules.\n" });
+    fs.rmSync(path.join(ws, CORE_RULES_FILE));
+    assert.match(JSON.stringify(byId(read(ws), "loaded-size").items), /unless a link or your own import/);
   });
 
   await check("a link to nothing is there and can't be read: each one is named, once", () => {

@@ -9,6 +9,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
+import { coreRulesText } from "../../core-lib/src/core-rules.mjs";
 import { selftestEnv } from "../../core-lib/src/test-env.mjs";
 import {
   CAPS,
@@ -284,7 +285,8 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   for (let i = 0; i < 12; i++) writeLesson(imp, `always-${i}`, { category: "behaviour", always: true, triggers: {}, summary: "s".repeat(230) });
   const said = runHook("session-start", { session_id: "imp-1", cwd: imp, source: "startup" }, { DODD_CLAUDE_JSON: cj }).out?.hookSpecificOutput?.additionalContext ?? "";
   const shown = said.match(/^- Title always-/gm)?.length ?? 0;
-  check("the warning about missing instructions stands before the session's other lines", said.includes("Warning: this workspace's CLAUDE.md") && said.indexOf("Warning: this workspace's CLAUDE.md") < said.indexOf("session_id: imp-1"), said);
+  check("the warning about missing instructions stands before the session's other lines", said.includes("Warning: CLAUDE.md here imports") && said.indexOf("Warning: CLAUDE.md here imports") < said.indexOf("session_id: imp-1"), said);
+  check("the warning names what those files bring, not Dodd's own rules, and the whole way back after a No", said.includes("a pack's rules") && !/core Dodd instructions/.test(said) && said.includes("External CLAUDE.md includes") && said.includes("Check with /memory."), said);
   check("a session start says how many always-on lessons didn't fit, and where they are", shown > 0 && said.includes(`(Always-on lessons that didn't fit here: ${12 - shown}. They are in content/vault/lessons`), said);
   fs.writeFileSync(cj, JSON.stringify({ projects: { [imp]: { hasClaudeMdExternalIncludesApproved: true } } }));
   check("approved imports are fine", !externalImportsUnapproved(imp, { claudeJson: cj }));
@@ -1234,6 +1236,29 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("health: @-imports are followed, code blocks are not", instructionFiles(h).length === 2 && r.instructions.files.length === 2);
   check("health: MEMORY.md over its load limit", r.instructions.memoryIndex?.overLimit === true);
   check("health: the problem count adds up", healthProblemCount(r) >= 5);
+  const core = path.join(tmpRoot, "hcore");
+  fs.mkdirSync(core, { recursive: true });
+  fs.writeFileSync(path.join(core, "CLAUDE.core.md"), "# Dodd — AI Operations Center\n\nRule.\n");
+  const copy = path.join(h, ".claude", "rules", "dodd-core.md");
+  fs.mkdirSync(path.dirname(copy), { recursive: true });
+  const at = (text) => {
+    fs.rmSync(copy, { force: true });
+    if (text !== null) fs.writeFileSync(copy, text);
+    return knowledgeHealth(h, { now: Date.parse("2026-10-23"), memDir, core });
+  };
+  const good = coreRulesText(fs.readFileSync(path.join(core, "CLAUDE.core.md"), "utf8"));
+  const fine = at(good);
+  check("health: a current copy of Dodd's rules is ok, and counted in what loads", r.instructions.coreRules === null && fine.instructions.coreRules === "ok" && fine.instructions.claudeBytes === r.instructions.claudeBytes + Buffer.byteLength(good) && healthProblemCount(fine) === healthProblemCount(r));
+  fs.writeFileSync(path.join(core, "package.json"), '{"version":"1.0.0"}');
+  const mdFile = path.join(h, "CLAUDE.md"), md = fs.readFileSync(mdFile, "utf8");
+  fs.writeFileSync(path.join(h, "mine.md"), "# Dodd — AI Operations Center\n\nMine.\n");
+  fs.writeFileSync(mdFile, [md, "@mine.md", ""].join("\n"));
+  const twice = at(good), theirs = at(null);
+  fs.writeFileSync(mdFile, md);
+  check("health: the owner's own version beside the copy is one problem", twice.instructions.coreRules === "twice" && healthProblemCount(twice) === healthProblemCount(r) + 1, twice.instructions.coreRules);
+  check("health: the owner's own version alone is not \"missing\"", theirs.instructions.coreRules === "ok", theirs.instructions.coreRules);
+  const states = [coreRulesText("# older\n", "0.9.0"), coreRulesText("# newer\n", "1.1.0"), `${good}mine\n`, null].map((text) => at(text));
+  check("health: an older, a newer, an edited and a missing copy are each one problem", states.map((s) => s.instructions.coreRules).join() === "stale,newer,edited,missing" && states.every((s) => healthProblemCount(s) === healthProblemCount(r) + 1), states.map((s) => s.instructions.coreRules).join());
 }
 
 // ---- frontmatter edits keep the file's layout
