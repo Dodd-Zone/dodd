@@ -232,6 +232,7 @@ const commands = {
       const where = i.source.memFile ?? (i.source.kind === "memory" ? i.source.path : path.join(content, i.source.path));
       console.log(`         from ${where}${i.lesson ? ` -> ${i.lesson}` : ""}`);
       if (i.suggestion) console.log(`         suggested: ${i.suggestion.action}${i.suggestion.target ? ` -> ${i.suggestion.target}` : ""}: ${i.suggestion.note}`);
+      if (i.status === "pending" && !Date.parse(i.expiresAt ?? "")) console.log("         never expires: it has no expiry date, so it waits until the user decides");
       const asked = askedOf(i);
       if (asked) console.log(`         the user asks for changes (${asked.at.slice(0, 10)}): ${asked.note.replace(/\s+/g, " ")}`);
     }

@@ -194,7 +194,8 @@ facts. It never writes a lesson. In [Review](dashboard/review.md) you:
 | **Accept** or **Merge** on a held back one | Admits it over the weekly limit, then does that. It has no **Reject** |
 
 - **At most 5 new ones per 7 days.** The others wait under **Held back**: reopened and revised ones come first, then the ones seen in most sessions. What stays
-  undecided for long expires, and comes back only with new evidence. `modules.dodd-improve.config.maxNewPerWeek` changes the number.
+  undecided for long expires, and comes back only with new evidence. A waiting one without an expiry date, for
+  example from a hand-edited queue, never expires; Review and `lessons.mjs queue` say so. `modules.dodd-improve.config.maxNewPerWeek` changes the number.
 - **Ideas for Dodd have the same limit,** with a number of their own: `maxNewProposalsPerWeek`, also 5 ([shipping.md](shipping.md#ideas-from-sessions)). Review has no list of the held back ones.
 - **The same title and category from another session** adds evidence instead of a second item. After a rejection it stays rejected; after an acceptance it counts as a
   recurrence.

@@ -96,6 +96,8 @@ if (process.argv[2] === "--child") {
     runIntake(legacy, { now: T0 });
     ok(JSON.stringify(queue(legacy).items) === snapshot, "the second run on the old queue changes no item");
     ok(items1.every((i) => i.evidence?.length === 1 && "claimKey" in i), "old items are backfilled once with a claim key and their evidence");
+    const listed = spawnSync(process.execPath, [CLI, "queue", "--ws", legacy], { encoding: "utf8", env: { ...process.env, DODD_HOME: "", DODD_NO_BROWSER: "1" } });
+    ok(listed.stdout.split("never expires").length === 2 && /x3\n.*\n.*\n\s+never expires/.test(listed.stdout), `queue says of the one item without expiresAt that it never expires (${listed.stderr})`);
 
     // ---- Q3: one claim, several pieces of evidence
     const claims = workspace("claims");
