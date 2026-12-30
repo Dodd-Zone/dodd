@@ -390,7 +390,7 @@ const isPlace = (ahead) => /^\d{1,5}(?::\d{1,5})?(?=[:),;\]]|\.?(?:\s|$))/.test(
 
 /** The values behind names. Lists have a pass of their own, before the others: a name in a comment of the list is then still found. */
 const lists = (text) => named(text, false, true);
-function* named(text, _ids, inLists = false) {
+function* named(text, _ids, inLists = false, late = false) {
   newText();
   PIECE.lastIndex = 0;
   let after = 0; // the text before it is done
@@ -416,8 +416,8 @@ function* named(text, _ids, inLists = false) {
     if (sign === ":" && file && isPlace(text.slice(at, at + AHEAD))) continue;
     if (sign === ">" && text[m.index - 1] !== "<") continue;
     if (BACKTICK.test(sign) && !POWERSHELL.test(text.slice(Math.max(0, m.index - 64), m.index))) continue;
-    // An empty name before a line that goes on: the next name has its own value.
-    if (READS_ON.test(sign) && startsWithName(text, at)) continue;
+    // A line that goes on is read last (namedLate): the next one may be a command or a name with a value of its own.
+    if (READS_ON.test(sign) !== late || (late && sign.includes("\n") && !HEADER_NAME.test(name) && startsWithName(text, at))) continue;
     if (inLists) {
       const ahead = text.slice(at, at + AHEAD);
       if (!LIST.test(ahead) && !LIST_IN_LINE.test(ahead)) continue;
@@ -448,7 +448,7 @@ function isBelow(ahead) {
   const word = /^\S+/.exec(ahead)[0];
   return isOpaque(word) || QUOTED_LINE.test(ahead) || (/^\S+[ \t]*(?:\r?\n|$)/.test(ahead) && !NO_BELOW.test(word));
 }
-function* flags(text) {
+function* flags(text, _ids, late = false) {
   newText();
   FLAG.lastIndex = 0;
   for (let m = FLAG.exec(text); m; m = FLAG.exec(text)) {
@@ -457,7 +457,7 @@ function* flags(text) {
     // Without a sign that the shell reads on, the next line is a value only when it looks like one.
     const below = gap.includes("\n") && !READS_ON.test(gap);
     if (below && !isBelow(text.slice(at, at + AHEAD))) continue;
-    if ((below || READS_ON.test(gap)) && startsWithName(text, at)) continue;
+    if (READS_ON.test(gap) !== late || ((below || late) && startsWithName(text, at))) continue;
     const user = !below && (name === "-u" || /^--(?:proxy-)?user$/.test(name));
     // curl -b "name=value" sends cookies.
     const cookies = name === "-b" && /^(["'])[^"'\n]{0,200}=/.test(text.slice(at, at + AHEAD));
@@ -749,7 +749,9 @@ const privateKeys = (text) => found(text, PRIVATE_KEY, ([all], at) => [at, at + 
 const isThere = ({ starts }, text) => (starts ? starts.some((s) => text.includes(s)) : !longRuns(text, DIGIT, 8).next().done);
 const shapes = (text) => tokenSpans(text, { also: SHAPES.filter((s) => isThere(s, text)) }).map(({ id, start, end }) => [start, end, id]);
 
-const PASSES = [huge, privateKeys, addresses, lists, named, flags, commands, registry, rows, credentials, said, spoken, shapes, hyphenated, runs];
+const namedLate = (text) => named(text, false, false, true);
+const flagsLate = (text) => flags(text, false, true);
+const PASSES = [huge, privateKeys, addresses, lists, named, flags, commands, registry, rows, credentials, said, spoken, shapes, hyphenated, runs, namedLate, flagsLate];
 
 /**
  * The text with every secret replaced by mark(id), and all else as it was written. One that is too much for the patterns
