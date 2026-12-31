@@ -214,8 +214,16 @@ try {
   put(wb, 'new.txt', '');
   put(wb, 'swap2', 'mine\n');
   put(wb, 'same.txt', 'mine\n');
-  undoHalfway(wb, r0, r1);
+  undoHalfway(wb, r0, r1, path.join(TMP, 'kept', 'cut'));
   check('so do files that a full disk cut, and files of one\'s own stay', saved(wb, 'text.txt') === 'old\n' && saved(wb, 'new.txt') === null && saved(wb, 'swap2') === 'mine\n' && saved(wb, 'same.txt') === 'mine\n', git(wb, 'status', '--porcelain'));
+
+  // Somebody shortened a file while the update was stopped: what is left is also the beginning of the new release's.
+  put(wb, 'text.txt', 'ne');
+  put(wb, 'new.txt', 'n');
+  const shortened = said(() => undoHalfway(wb, r0, r1, keepIn));
+  check('a file that holds only the beginning of the new one is copied before it goes back', shortened?.files?.join() === 'new.txt,text.txt' && saved(shortened.kept, 'text.txt') === 'ne' && saved(shortened.kept, 'new.txt') === 'n' && git(wb, 'status', '--porcelain') === 'M same.txt\n?? swap2', `${JSON.stringify(shortened)} ${git(wb, 'status', '--porcelain')}`);
+  put(wb, 'text.txt', '');
+  check('an empty one holds nothing to copy, and nothing is copied twice', said(() => undoHalfway(wb, r0, r1, keepIn)) === undefined && saved(wb, 'text.txt') === 'old\n' && !fs.existsSync(`${keepIn}-2`));
 
   // Git writes the files and the index first, and moves the branch last.
   const startOver = () => { git(wb, 'reset', '-q', '--hard', r0); git(wb, 'clean', '-q', '-ffdx'); };

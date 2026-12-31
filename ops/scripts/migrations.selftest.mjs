@@ -16,6 +16,7 @@ import { coreRulesState, coreRulesText, holdsCoreRules } from '../../packages/co
 import { loadedTwice, planCoreRules } from './lib/core-rules.mjs';
 import { buildAgentsMd } from './lib/codex-agents-md.mjs';
 import { gitStep, rulesNews } from './lib/core-rules-said.mjs';
+import { revertMigrationRun } from './lib/migrations.mjs';
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const VERSION = JSON.parse(fs.readFileSync(path.join(CORE, 'package.json'), 'utf8')).version;
@@ -391,6 +392,13 @@ try {
     check('said: a later copy is only to be committed', lines(r).join('|') === `Dodd's rules: ${COPY} was written.|Dodd's rules, by hand: commit ${COPY}.`, said(r));
     r = run('# W\n', '# My notes\n', inGit);
     check("said: the owner's file that moved, and git add for it", lines(r)[0] === `Dodd's rules: ${COPY} was written and your own file of that name is .claude/rules/dodd-core.own.md now.` && lines(r)[1].includes('git add .claude/rules/dodd-core.own.md, then commit'), said(r));
+    const OWN = '.claude/rules/dodd-core.own.md', ignoring = (ws) => { put(path.join(ws, '.gitignore'), '.claude/\n'); inGit(ws); };
+    r = run(`# W\n@${coreFile}\n`, '# My notes\n', ignoring);
+    check("said: the owner's own file that Git ignores is in no command", lines(r)[0].includes(`your own file of that name is ${OWN} now`) && lines(r)[1].includes(`git add -f ${COPY}, then commit`) && !lines(r)[1].includes(OWN), said(r));
+    r = run(`# W\n@${coreFile}\n`, edited, ignoring);
+    check('said: nor is a copy with words of the owner that Git ignores', r.copy === edited && !lines(r).join().includes('add -f') && lines(r)[1].includes('commit CLAUDE.md') && lines(r)[1].includes(`Git ignores ${COPY}`), said(r));
+    r = run(`# W\n@${coreFile}\n`, '# My notes\n', (ws) => { put(path.join(ws, '.gitignore'), '.claude/\n'); inGit(ws); git(ws, 'add', '-f', COPY); git(ws, 'commit', '-qm', 'y'); });
+    check("said: the owner's file was in Git although its folder is ignored: how it stays there", lines(r)[1].includes(`commit ${COPY} and CLAUDE.md`) && lines(r)[1].includes(`your own file was in Git and is not any more, because Git ignores ${OWN}: git add -f ${OWN} keeps it there`), said(r));
     for (const [what, copy] of [['nothing to do', good], ['a newer copy', newer], ['an edited copy', edited]]) {
       r = run('# W\n', copy, inGit);
       check(`said: with ${what} nothing claims to be written`, r.ok && !lines(r).length, said(r));
@@ -401,6 +409,13 @@ try {
     r = run(`# W\r\n@${coreFile}\r\nlast`, newer);
     let u = undo(r);
     check('0021: --revert after a newer copy was left alone: every byte as before', u.status === 0 && read(path.join(r.ws, 'CLAUDE.md')) === `# W\r\n@${coreFile}\r\nlast` && read(path.join(r.ws, COPY)) === newer, u.out);
+    // A way back that was stopped behind the files, before it was noted: the next one takes the same run back again.
+    r = run(`# W\n@${coreFile}\n`, 'my original file\n', process.platform === 'win32' ? () => {} : (ws) => fs.chmodSync(path.join(ws, COPY), 0o600));
+    const ownMode = process.platform === 'win32' ? null : fs.statSync(path.join(r.ws, OWN)).mode & 0o777;
+    const ownRun = Object.values(JSON.parse(read(path.join(r.ws, '.dodd', 'migrations.json'))).applied)[0].run;
+    const twiceBack = [1, 2].map(() => revertMigrationRun(r.ws, ownRun, path.join(r.ws, '.dodd')));
+    check("0021: the owner's file of that name comes back, also when the same run is taken back twice", twiceBack.every((x) => x.state === 'reverted') && read(path.join(r.ws, COPY)) === 'my original file\n' && !fs.existsSync(path.join(r.ws, OWN)) && read(path.join(r.ws, 'CLAUDE.md')) === `# W\n@${coreFile}\n`, JSON.stringify(twiceBack));
+    if (ownMode !== null) check("0021: the owner's file keeps its rights, moved and back", ownMode === 0o600 && (fs.statSync(path.join(r.ws, COPY)).mode & 0o777) === 0o600, ownMode.toString(8));
     r = run(`# W\n@${coreFile}\n`, null);
     fs.writeFileSync(path.join(r.ws, COPY), newer);
     u = undo(r);

@@ -108,7 +108,8 @@ export function journal(run, migration, { declared = null, fault = () => {} } = 
       ops.mkdir(path.dirname(abs));
       step('mkdir', rel, null, () => fs.mkdirSync(abs), { dir: true });
     },
-    writeFile(file, data) {
+    /** `mode`: the rights of a new file; one that was there keeps its own. */
+    writeFile(file, data, { mode = null } = {}) {
       const { abs, rel, via } = relOf(file);
       const bytes = Buffer.isBuffer(data) ? data : Buffer.from(String(data));
       const before = snapshot(abs);
@@ -116,7 +117,8 @@ export function journal(run, migration, { declared = null, fault = () => {} } = 
       ops.mkdir(path.dirname(abs));
       step(before ? 'write' : 'create', rel, before, () => {
         writeAtomic(abs, bytes);
-        if (before?.mode != null) fs.chmodSync(abs, before.mode);
+        const rights = before ? before.mode : mode;
+        if (rights != null) fs.chmodSync(abs, rights);
       }, { sha256: sha256(bytes) }, via ? { via } : {});
     },
     remove(file) {

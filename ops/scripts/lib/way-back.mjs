@@ -56,6 +56,11 @@ export function keepChanges(dir, head, from, base) {
     if (!released.has(f) || changed.has(f)) files.add(f);
   };
   for (const f of [...changed, ...staged, ...again]) { const own = standing(dir, f); if (own) add(own); }
+  return copyAway(dir, files, base);
+}
+
+/** Copy `files` of `dir` into a new folder, `base` or `base-2` and so on. Returns { files, kept }. */
+function copyAway(dir, files, base) {
   if (!files.size) return { files: [], kept: null };
   let kept = base;
   for (let n = 2; at(kept); n += 1) kept = `${base}-${n}`;
@@ -91,8 +96,10 @@ function cut(dir, rev, file) {
  * old HEAD. Those go back to `from`; a file that is like neither release is somebody's own and stays. One that was refused
  * wrote nothing: while no file of `from` is gone or replaced, a new file is somebody's own, whatever it holds.
  * One that could not move the branch (a lock file left over, a log that can't be written) has the new release in the index too.
+ * A file that holds only the beginning of the new one can also be somebody's, shortened since: it is copied to `base` first.
+ * Returns { files, kept } of these, or undefined without any.
  */
-export function undoHalfway(dir, from, to) {
+export function undoHalfway(dir, from, to, base) {
   const listed = names(git(dir, ['diff-tree', '-r', '--no-renames', '--name-status', '-z', from, to]));
   const notNew = new Set(names(git(dir, ['diff-index', '--cached', '--name-only', '--no-renames', '-z', to, '--'])));
   // Each file by itself: somebody can have staged one since. And with paths: a reset without them wants to move the branch as well.
@@ -106,7 +113,9 @@ export function undoHalfway(dir, from, to) {
   const own = (file) => next.has(file) && !cut(dir, to, file);
   const gone = (file) => !standing(dir, file) || hollow(path.join(dir, file));
   const lost = () => rows.filter(({ how, file }) => how !== 'A' && old.has(file) && !skipped.has(file) && (gone(file) || (how !== 'D' && !own(file)))).map((r) => r.file);
-  if (!lost().length) return;
+  if (!lost().length) return undefined;
+  const torn = [...lost(), ...rows.filter((r) => r.how === 'A').map((r) => r.file)].filter((f) => standing(dir, f) === f && next.has(f) && cut(dir, to, f) && at(path.join(dir, f)).size > 0);
+  const saved = torn.length ? copyAway(dir, new Set(torn), base) : undefined;
   // The new files first: one can stand where an old file was a folder, or the other way round.
   for (const { how, file } of rows) {
     if (how !== 'A' || standing(dir, file) !== file || own(file)) continue;
@@ -115,4 +124,5 @@ export function undoHalfway(dir, from, to) {
     for (let up = path.dirname(file); up !== '.'; up = path.dirname(up)) { try { fs.rmdirSync(path.join(dir, up)); } catch { break; } }
   }
   withIndexOf(dir, from, (env) => git(dir, ['checkout-index', '--force', '-z', '--stdin'], { env, input: lost().join('\0') + '\0' }));
+  return saved;
 }

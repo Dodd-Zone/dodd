@@ -15,13 +15,25 @@ import { readRun } from './migration-runs.mjs';
 const MIGRATION = '0021-core-rules-copy';
 const LINE = /^Dodd's rules(?:, by hand)?: /;
 
-/** What Git has to be told about the files: null when the workspace is not in Git, or Git ignores them. */
-export function gitStep(ws, files) {
+/**
+ * What Git has to be told about the files: null when the workspace is not in Git, or Git ignores them. `own`: those with the
+ * owner's own words. What Git ignores of these is private: no command here adds it.
+ */
+export function gitStep(ws, files, own = []) {
   try {
     const out = execFileSync('git', ['--no-optional-locks', '-C', ws, 'status', '--porcelain', '-z', '--untracked-files=all', '--', ...files],
       { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', windowsHide: true, timeout: 10000, env: { ...process.env, LC_ALL: 'C' } });
     const changed = out.split('\0').filter(Boolean); // with -z Git puts no quotes around a path with a space or an é
-    const ignored = files.filter((f) => spawnSync('git', ['-C', ws, 'check-ignore', '-q', '--', f], { stdio: 'ignore', windowsHide: true, timeout: 10000 }).status === 0);
+    const asks = (...args) => spawnSync('git', ['-C', ws, ...args], { stdio: 'ignore', windowsHide: true, timeout: 10000 }).status === 0;
+    const unseen = files.filter((f) => asks('check-ignore', '-q', '--', f));
+    const hidden = unseen.filter((f) => own.includes(f));
+    if (hidden.length) {
+      const rest = gitStep(ws, files.filter((f) => !hidden.includes(f)));
+      const more = hidden.map((f) => (f === CORE_RULES_FILE ? `Git ignores ${f}, so another computer has no rules until its own update`
+        : asks('ls-files', '--error-unmatch', '--', CORE_RULES_FILE) ? `your own file was in Git and is not any more, because Git ignores ${f}: git add -f ${f} keeps it there` : null));
+      return [rest, ...more].filter(Boolean).join('; ') || null;
+    }
+    const ignored = unseen;
     if (ignored.length && changed.length) return `Git ignores ${ignored.join(' and ')}: git add -f ${ignored.join(' ')}, then commit together with CLAUDE.md, or another computer has no rules until its own update`;
     const fresh = files.filter((f) => changed.some((l) => l.startsWith('??') && l.endsWith(f)));
     if (fresh.length) return `git add ${fresh.join(' ')}, then commit${files.includes('CLAUDE.md') && !fresh.includes('CLAUDE.md') ? ' together with CLAUDE.md' : ''}`;
@@ -46,12 +58,14 @@ export function rulesWritten(ws, run) {
   const wrote = (file) => own.some((e) => ['create', 'write'].includes(e.op) && (e.via ?? e.path) === file);
   const files = [CORE_RULES_FILE, 'CLAUDE.md'].filter(wrote);
   if (!files.length) return [];
-  const moved = own.find((e) => e.op === 'move');
+  const beside = own.find((e) => e.op === 'create' && /(?:^|\/)dodd-core\.own(?:-\d+)?\.md$/.test(e.via ?? e.path));
+  const moved = beside && (beside.via ?? beside.path);
   const what = [wrote('CLAUDE.md') && `CLAUDE.md was changed${wrote(CORE_RULES_FILE) ? '' : `: it imports ${CORE_RULES_FILE} now`}`, wrote(CORE_RULES_FILE) && `${CORE_RULES_FILE} ${wrote('CLAUDE.md') ? '' : 'was '}written`,
-    moved && `your own file of that name is ${moved.viaTo ?? moved.to} now`].filter(Boolean);
+    moved && `your own file of that name is ${moved} now`].filter(Boolean);
   // CLAUDE.md now leads to the copy, so one that was there before has to be in Git, too.
   const kept = !wrote(CORE_RULES_FILE) && fs.existsSync(path.join(ws, CORE_RULES_FILE)) ? [CORE_RULES_FILE] : [];
-  const steps = [gitStep(ws, [...kept, ...files, ...(moved ? [moved.viaTo ?? moved.to] : [])]), syncStep(ws)].filter(Boolean);
+  const mine = moved ? [moved] : [];
+  const steps = [gitStep(ws, [...kept, ...files, ...mine], [...kept, ...mine]), syncStep(ws)].filter(Boolean);
   return [`Dodd's rules: ${what.join(' and ')}.`, ...(steps.length ? [`Dodd's rules, by hand: ${steps.join('; ')}.`] : [])];
 }
 
