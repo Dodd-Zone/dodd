@@ -163,6 +163,9 @@ w = wait([{ runs: [{ ...red, databaseId: 9, event: 'workflow_dispatch' }, going]
 check('wait: a newer run that ended red is named beside the one that waits', w.state === 'timeout' && w.run.databaseId === going.databaseId && w.red?.run.databaseId === 9, w);
 w = wait([{ runs: [{ ...RUN, headBranch: 'main', event: 'workflow_dispatch' }] }]);
 check('wait: a dry run on a branch is no run of the tag; without one it ends after 5 minutes, not 60', w.state === 'norun' && w.looks <= 17, w);
+const long = Array.from({ length: 16 }, () => ({ runs: [going] })); // more than the 5 minutes that a run has to start
+check('wait: the same after a run of more than 5 minutes: it did start', wait([...long, { runs: [RUN] }, { runs: [RUN], release: isOut() }]).state === 'published');
+check('wait: ... and one that published nothing is still found', wait([...long, { runs: [RUN] }]).state === 'failed');
 check('wait: no draft and no release', wait([{ release: null }]).state === 'nodraft');
 check('wait: a new draft that GitHub shows only a moment later is no missing one', wait([{ release: null }, { release: null }, { runs: [going] }, { runs: [RUN], release: isOut() }]).state === 'published');
 check('wait: public without files (an older release.mjs)', wait([{ release: isOut([]) }]).state === 'bare');
@@ -195,6 +198,117 @@ t = stand({ state: 'bare' });
 check('what stands: public without files is said first, with the way back to a draft', /^v1\.2\.3 is PUBLIC, but without its files/.test(t) && t.includes('gh release edit v1.2.3 --repo o/r --draft=true') && t.includes('what=publish"'), t);
 t = stand({ state: 'norun' });
 check('what stands: no run is started by hand', t.includes('no run of release-artifacts.yml') && t.includes('what=publish"'), t);
+
+// ---------- which runs publish without files for Macs
+// Job lists as GitHub gives them: a matrix job that is left out, or was never settled, keeps its expression in its name.
+const job = (name, conclusion = 'success', status = 'completed') => ({ name, status, conclusion: status === 'completed' ? conclusion : '' });
+const TAG_JOB = job('tag');
+const BUILDS = [job('build (win32-x64)'), job('build (linux-x64)')];
+const LEFT_OUT = job('mac (${{ matrix.platform }})', 'skipped');
+const MACS = (conclusion, status) => [job('mac (darwin-arm64)', conclusion, status), job('mac (darwin-x64)', conclusion, status)];
+const REST = (conclusion) => [job('sums', conclusion), job('publish', conclusion)];
+const HAND = { event: 'workflow_dispatch' };
+const BARE_JOBS = [TAG_JOB, ...BUILDS, LEFT_OUT, ...REST('cancelled')];
+const UNSETTLED = [job('tag', 'cancelled'), job('build (${{ matrix.platform }})', 'cancelled'), job('mac (${{ matrix.platform }})', 'skipped'), ...REST('cancelled')];
+const macsFor = (jobs, more = {}) => wait([{ runs: [{ ...red, ...more }], jobs }]).run.macs;
+check('kind: a tag push has the Macs, whatever its jobs say', macsFor(UNSETTLED) === 'with');
+check('kind: by hand with the Macs', macsFor([TAG_JOB, ...BUILDS, ...MACS('cancelled')], HAND) === 'with');
+check('kind: by hand without the Mac, cancelled or not', macsFor(BARE_JOBS, HAND) === 'without');
+check('kind: stopped before its jobs were settled: not known', macsFor(UNSETTLED, HAND) === 'unknown');
+check('kind: mac skipped though the tag job failed: not known', macsFor([job('tag', 'failure'), job('build (${{ matrix.platform }})', 'skipped'), LEFT_OUT], HAND) === 'unknown');
+check('kind: tag not passed, or no build settled: each alone is not known', macsFor([job('tag', 'failure'), ...BUILDS, LEFT_OUT], HAND) === 'unknown' && macsFor([TAG_JOB, LEFT_OUT], HAND) === 'unknown');
+check('kind: no job list: not known', macsFor([], HAND) === 'unknown');
+
+const PERMANENT = /no files for Macs, and that can't be undone/;
+const lineWith = (text, part) => text.split('\n').find((l) => l.includes(part)) ?? '';
+const older = { ...going, databaseId: 7 };
+const newer = (more) => ({ ...RUN, databaseId: 9, event: 'workflow_dispatch', url: 'https://ci.example/9', ...more });
+const waitingJobs = [TAG_JOB, ...BUILDS, ...MACS('', 'queued')];
+/** wait() with jobs of its own for each run. */
+const scene = (runs, byId, timeoutMs = 60_000) => {
+  let clock = 0;
+  const said = [];
+  const ok = (v) => ({ status: 0, stdout: JSON.stringify(v), stderr: '' });
+  const run = (args) => (args[1] === 'list' ? ok(runs) : args[0] === 'run' ? ok({ jobs: byId[args[2]] ?? [] }) : ok(draft));
+  const r = waitForRelease({ repo: 'o/r', version: '1.2.3', run, timeoutMs, sleep: (ms) => { clock += ms; }, now: () => clock, log: (l) => said.push(l) });
+  return { r, text: stand(r), said: said.join('\n') };
+};
+
+let x = scene([newer({ conclusion: 'cancelled' }), older], { 7: waitingJobs, 9: BARE_JOBS });
+check('a cancelled newer run without the Mac is not offered while the first waits', x.r.state === 'timeout' && !x.text.includes('rerun 9') && x.text.includes('was cancelled, so it is not offered again') && x.text.includes('wait: the run that still goes'), x.text);
+check('... and starting without the Mac says that it is for good', PERMANENT.test(lineWith(x.text, 'what=publish without Mac')), x.text);
+
+x = scene([newer({ conclusion: 'failure' }), older], { 7: waitingJobs, 9: [TAG_JOB, job('build (win32-x64)', 'failure'), job('build (linux-x64)'), LEFT_OUT, ...REST('skipped')] });
+check('a red newer run without the Mac: the repeat line says what it publishes', PERMANENT.test(lineWith(x.text, 'rerun 9')) && x.text.includes('what=publish"'), x.text);
+
+x = scene([newer({ conclusion: 'failure' }), older], { 7: waitingJobs, 9: UNSETTLED });
+check('a red newer run of a kind that can not be told: the line says so', /does not tell/.test(lineWith(x.text, 'rerun 9')) && /can't be undone/.test(lineWith(x.text, 'rerun 9')), x.text);
+
+x = scene([newer({ conclusion: 'cancelled' })], { 9: BARE_JOBS });
+check('only a cancelled run without the Mac is left: its repeat line says what it publishes', x.r.state === 'failed' && PERMANENT.test(lineWith(x.text, 'rerun 9')) && x.text.includes('what=publish"'), x.text);
+
+x = scene([newer({ status: 'in_progress', conclusion: '' })], { 9: [TAG_JOB, job('build (win32-x64)', '', 'in_progress'), job('build (linux-x64)'), LEFT_OUT] });
+check('a run without the Mac that still goes: "wait" says what comes out, and how to stop it', x.r.state === 'timeout' && PERMANENT.test(lineWith(x.text, 'by itself')) && x.text.includes('gh run cancel 9'), x.text);
+
+x = scene([newer({ status: 'queued', conclusion: '' }), older], { 7: waitingJobs, 9: [job('tag', '', 'queued')] });
+check('a run by hand that has only just started: not known, and said', /does not tell/.test(lineWith(x.text, 'by itself')), x.text);
+
+x = scene([newer({ status: 'in_progress', conclusion: '' }), older], { 7: waitingJobs, 9: [TAG_JOB, job('build (win32-x64)', 'failure'), job('build (linux-x64)', '', 'in_progress'), LEFT_OUT] });
+check('a stuck run without the Mac: the repeat after the cancel says what it publishes', x.r.state === 'stuck' && PERMANENT.test(lineWith(x.text, 'rerun 9')), x.text);
+
+x = scene([newer({ status: 'completed', conclusion: 'cancelled' }), { ...older, databaseId: 8, event: 'workflow_dispatch', url: 'https://ci.example/8' }, older], { 7: waitingJobs, 8: [TAG_JOB, ...BUILDS, LEFT_OUT], 9: BARE_JOBS });
+check('the run that "wait" means has no Macs: said', PERMANENT.test(lineWith(x.text, 'by itself')), x.text);
+
+x = scene([newer({ status: 'queued', conclusion: '' }), { ...older, databaseId: 8, event: 'workflow_dispatch', url: 'https://ci.example/8' }], { 8: [TAG_JOB, ...BUILDS, LEFT_OUT], 9: waitingJobs });
+check('another run without the Mac that still goes is named', PERMANENT.test(lineWith(x.text, 'ci.example/8')) && x.text.includes('gh run cancel 8'), x.text);
+
+// While it still waits, before any time limit.
+const bareGoing = [TAG_JOB, job('build (win32-x64)', '', 'in_progress'), job('build (linux-x64)'), LEFT_OUT];
+x = scene([newer({ status: 'in_progress', conclusion: '' })], { 9: bareGoing });
+check('the wait itself says that the run has no Macs', /ci\.example\/9 was started without the Mac: .*can't be undone/.test(x.said), x.said);
+x = scene([newer({ status: 'queued', conclusion: '' }), { ...older, databaseId: 8, event: 'workflow_dispatch', url: 'https://ci.example/8' }], { 8: bareGoing, 9: waitingJobs });
+check('... and so for another run beside it', x.said.includes('ci.example/8 was started without the Mac') && !x.said.includes('ci.example/9 was'), x.said);
+x = scene([older], { 7: waitingJobs });
+check('... and nothing for a run with the Macs', !x.said.includes('CAREFUL'), x.said);
+x = scene([newer({ conclusion: 'failure' }), { ...older, databaseId: 8, event: 'workflow_dispatch', url: 'https://ci.example/8' }], { 8: bareGoing, 9: BARE_JOBS });
+check('two runs without the Mac: the one that goes is ended before a new one is started, said once', x.text.split('for certain').length === 2 && x.text.indexOf('gh run cancel 8') < x.text.indexOf('for certain'), x.text);
+
+// Every job left is red: the run is closing.
+const closing = [TAG_JOB, job('build (win32-x64)', 'failure'), job('build (linux-x64)'), ...MACS(), job('sums', 'skipped'), job('publish', 'skipped')];
+w = wait([{ runs: [going], jobs: closing }, { runs: [red], jobs: closing }]);
+check('a run that is just ending is looked at again, not called stuck', w.state === 'failed' && w.looks === 2, w);
+x = scene([going], { 7: closing });
+check('... and at the time limit it is said to be ending, with nothing to cancel or repeat', x.r.state === 'ending' && x.text.includes('is ending') && !/run (cancel|rerun)|workflow run|release delete/.test(x.text), x.text);
+
+x = scene([going], { 7: [TAG_JOB, ...BUILDS, ...MACS('failure'), job('sums', 'skipped'), job('publish', 'skipped')] });
+check('... also when only the Macs are red: no start without them yet', x.r.state === 'ending' && !x.text.includes('workflow run'), x.text);
+
+// A run without the Macs publishes before one that waits for them: it is ended first.
+const before = (text, a, b) => text.includes(a) && text.includes(b) && text.indexOf(a) < text.indexOf(b);
+const bare8 = { ...older, databaseId: 8, event: 'workflow_dispatch', url: 'https://ci.example/8' };
+x = scene([newer({ status: 'in_progress', conclusion: '' }), older], { 7: waitingJobs, 9: bareGoing });
+check('without the Mac and still going: it is ended before a new run is started', before(x.text, 'FIRST', 'gh run cancel 9') && before(x.text, 'gh run cancel 9', 'what=publish"') && x.text.includes('start a new run when those have ended'), x.text);
+check('... and the wait says how to stop it', x.said.includes('cancel that run there'), x.said);
+x = scene([newer({ status: 'queued', conclusion: '' }), bare8], { 8: bareGoing, 9: waitingJobs });
+check('waiting for the run with Macs: the one without is ended first', before(x.text, 'gh run cancel 8 --repo o/r\n', 'by itself') && /CAREFUL/.test(lineWith(x.text, 'by itself')), x.text);
+x = scene([newer({ conclusion: 'failure' }), bare8], { 8: bareGoing, 9: [TAG_JOB, ...BUILDS, ...MACS('failure')] });
+check('repeating the run with Macs: the one without is ended first', before(x.text, 'gh run cancel 8 --repo o/r\n', 'rerun 9') && /CAREFUL/.test(lineWith(x.text, 'rerun 9')), x.text);
+// What a reader does who takes the first thing that stands there.
+x = scene([newer({ status: 'in_progress', conclusion: '' })], { 9: bareGoing });
+check('after its end nobody is told to wait for it: the new run comes first', before(x.text, 'what=publish"', 'by itself') && x.text.includes('end nothing and wait'), x.text);
+x = scene([newer({ conclusion: 'failure' }), older], { 7: waitingJobs, 9: BARE_JOBS });
+check('a red run without the Mac beside one with them: wait first, the repeat last', before(x.text, 'by itself', 'rerun 9') && before(x.text, 'what=publish"', 'rerun 9'), x.text);
+x = scene([newer({ conclusion: 'cancelled' })], { 9: BARE_JOBS });
+check('only a run without the Mac: the new run first, the repeat last', before(x.text, 'what=publish"', 'rerun 9'), x.text);
+x = scene([newer({ status: 'in_progress', conclusion: '' })], { 9: [TAG_JOB, job('build (win32-x64)', 'failure'), job('build (linux-x64)', '', 'queued'), LEFT_OUT] });
+check('a stuck run without the Mac: end it, the new run, the repeat last', before(x.text, 'gh run cancel 9', 'when that one has ended') && before(x.text, 'what=publish"', 'release delete') && before(x.text, 'what=publish"', 'rerun 9'), x.text);
+x = scene([newer({ status: 'queued', conclusion: '' }), bare8], { 8: bareGoing, 9: waitingJobs });
+check('the command that ends a run stands there once, and no second run without the Mac is offered', x.text.split('gh run cancel 8').length === 2 && !x.text.includes('what=publish without Mac'), x.text);
+x = scene([older], { 7: waitingJobs });
+check('only runs with Macs: nothing to end first', !x.text.includes('FIRST') && !x.text.includes('CAREFUL'), x.text);
+
+t = stand({ state: 'failed', run: red, jobs: [{ name: 'publish', state: 'failure' }] });
+check('what stands: the 7 days are an "if"', t.includes('- if the run is older than 7 days, its files are gone') && !PERMANENT.test(t), t);
 
 fs.rmSync(tmp, { recursive: true, force: true });
 if (bad.notesFile) fs.rmSync(path.dirname(bad.notesFile), { recursive: true, force: true });
