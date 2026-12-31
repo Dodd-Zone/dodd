@@ -268,8 +268,8 @@ for (const p of explicit) {
   const posix = rel.split(path.sep).join('/');
   if (posix === '.git' || posix.startsWith('.git/')) refuse(`path is inside .git: ${p}`);
   // Git lists what it has under the committed spelling, and new files under the one on the disk.
-  const { committed, name: into } = spelling(posix), disk = onDiskAs(posix);
-  for (const name of new Set([posix, committed, into, disk.toLowerCase() === posix.toLowerCase() ? disk : posix])) {
+  const disk = onDiskAs(posix), given = disk.toLowerCase() === posix.toLowerCase() ? [posix, disk] : [posix];
+  for (const name of new Set(given.flatMap((p) => [p, spelling(p).committed, spelling(p).name]))) {
     pathspecs.push(`:(literal)${name}`);
     roots.push(name.split('/').join(path.sep));
   }
@@ -771,9 +771,10 @@ function itemsOf(list) {
     if (c.x !== '?') continue;
     const { name } = spelling(c.file);
     items[i].name = name;
+    const real = onDiskAs(c.file);
     // Every committed spelling of this very file, also when its folder was committed under the new one before.
     for (const [p, isFile] of spellings.get(c.file.toLowerCase()) ?? []) {
-      if (isFile && p !== name && onDiskAs(p) === onDiskAs(c.file)) old.push({ file: p, name: p, gone: true, renamedTo: name });
+      if (isFile && p !== name && real && onDiskAs(p) === real) old.push({ file: p, name: p, gone: true, renamedTo: name });
     }
   }
   const names = new Set(old.map((o) => o.name));

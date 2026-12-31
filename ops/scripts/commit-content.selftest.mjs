@@ -1081,8 +1081,8 @@ for (const [args, want] of [
   }
 }
 
-// A folder that Git folds, and in it one that it doesn't, named in the new spelling: the push takes it along.
-{
+// A folder that Git folds, and in it one that it doesn't, named in either spelling: the push takes it along.
+for (const named of ['content/notes/\u00e4', 'content/Notes/\u00c4', 'content/Notes/\u00c4/a.md']) {
   const { ws, remote } = setup();
   put(path.join(ws, 'content/Notes/\u00c4/a.md'), 'old\n');
   run(ws, ['--machine', '--push']);
@@ -1092,8 +1092,8 @@ for (const [args, want] of [
   }
   put(path.join(ws, 'content/notes/\u00e4/a.md'), 'changed\n');
   if (fs.existsSync(path.join(ws, 'content/Notes'))) {
-    const r = run(ws, ['--paths', 'content/notes/\u00e4', '--push']);
-    check('two levels of both kinds: committed and pushed, nothing left', r.status === 0 && !g(ws, 'status', '--porcelain') && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD'), r.out + g(ws, 'status', '--porcelain'));
+    const r = run(ws, ['--paths', named, '--push']);
+    check(`two levels of both kinds (${named.length}): committed and pushed, nothing left`, r.status === 0 && !g(ws, 'status', '--porcelain') && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD'), r.out + g(ws, 'status', '--porcelain'));
   }
 }
 
