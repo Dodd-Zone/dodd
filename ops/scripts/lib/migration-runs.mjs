@@ -108,8 +108,7 @@ export function journal(run, migration, { declared = null, fault = () => {} } = 
       ops.mkdir(path.dirname(abs));
       step('mkdir', rel, null, () => fs.mkdirSync(abs), { dir: true });
     },
-    /** `mode`: the rights of a new file; one that was there keeps its own. */
-    writeFile(file, data, { mode = null } = {}) {
+    writeFile(file, data) {
       const { abs, rel, via } = relOf(file);
       const bytes = Buffer.isBuffer(data) ? data : Buffer.from(String(data));
       const before = snapshot(abs);
@@ -117,8 +116,7 @@ export function journal(run, migration, { declared = null, fault = () => {} } = 
       ops.mkdir(path.dirname(abs));
       step(before ? 'write' : 'create', rel, before, () => {
         writeAtomic(abs, bytes);
-        const rights = before ? before.mode : mode;
-        if (rights != null) fs.chmodSync(abs, rights);
+        if (before?.mode != null) fs.chmodSync(abs, before.mode);
       }, { sha256: sha256(bytes) }, via ? { via } : {});
     },
     remove(file) {
@@ -156,6 +154,8 @@ export function revertRun(ws, runDir) {
   const root = real(ws);
   const at = (rel) => path.join(root, ...rel.split('/'));
   // run.json is data: an entry whose path leaves the workspace is a conflict, never touched.
+  // A new file where another one was moved away from: this run was taken back before, and that one stands here again.
+  const backBefore = (e, now) => e.op === 'create' && now !== null && record.entries.some((m) => m.op === 'move' && m.path === e.path && m.seq < e.seq && m.before.sha256 === now && inside(m.to) && !fs.existsSync(at(m.to)));
   const inside = (rel) => typeof rel === 'string' && !path.isAbsolute(rel) && !/^[a-zA-Z]:/.test(rel) && !rel.split(/[\\/]/).includes('..') && rel !== '';
   for (const e of [...record.entries].reverse()) {
     const within = (rel) => { if (!inside(rel)) return false; const r = path.relative(root, real(at(rel))); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
@@ -183,7 +183,7 @@ export function revertRun(ws, runDir) {
       if (after && now === null && hashOf(dst) === after.sha256) undo = () => fs.renameSync(dst, cur);
     } else {
       const before = e.before?.sha256 ?? null;
-      if (now === before) continue; // already as before (or the change never happened)
+      if (now === before || backBefore(e, now)) continue; // already as before (or the change never happened)
       if (after !== undefined && now === (after?.sha256 ?? null)) undo = () => (e.before ? restore() : fs.rmSync(cur));
     }
     if (!undo) { conflicts.push(e.path); continue; }

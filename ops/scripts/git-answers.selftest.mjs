@@ -373,8 +373,11 @@ try {
   check('the last line names the ref of a commit made during the update', committed.status === 2 && head() === from && Boolean(name) && git(core, 'log', '-1', '--format=%s', name) === 'My own', tail(committed));
   goBack();
   upgrade(['--yes'], { DODD_UPGRADE_FAULT: 'rollback:migrations' }); // the way back stops at its start
+  const [txn] = fs.readdirSync(path.join(ws, '.dodd', 'updates', 'txn'));
+  put(path.join(ws, '.dodd', 'updates', 'kept', txn, 'core'), 'mine.txt', 'mine\n'); // as a try that stopped behind its copies
   const recovered = upgrade(['--recover', '--yes']);
   check('so does the last line of --recover', recovered.status === 0 && head() === from && /: rolled-back\. [^\n]*git keeps it as refs\/dodd\/kept\/\S+ in [^\n]*$/.test(recovered.stdout.trim()), tail(recovered));
+  check('... and it names what an earlier try copied', new RegExp(`An earlier try to go back copied files of core to [^\\n]*${txn}[\\\\/]core\\.`).test(recovered.stdout.trim().split('\n').at(-1)), tail(recovered));
   goBack();
 
   put(pack, 'modules/m/dodd.module.yaml', 'name: m\n');

@@ -258,6 +258,9 @@ function restoreSingle(j) {
   const some = (files) => `${files.slice(0, 5).join(', ')}${files.length > 5 ? ` and ${files.length - 5} more` : ''}`;
   for (const f of j.from.repos) {
     const base = path.join(stateDirOf(WS), 'updates', 'kept', j.id, f.name);
+    const up = path.dirname(base);
+    const earlier = fs.existsSync(up) ? fs.readdirSync(up).filter((n) => n === f.name || (n.startsWith(`${f.name}-`) && /^\d+$/.test(n.slice(f.name.length + 1)))) : [];
+    if (earlier.length) note(`An earlier try to go back copied files of ${f.name} to ${earlier.map((n) => path.join(up, n)).join(' and ')}.`);
     const head = execFileSync('git', ['-C', f.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     const to = j.to?.repos.find((t) => t.name === f.name)?.revision;
     if (head === f.revision) {
@@ -346,7 +349,7 @@ async function commitTxn(txn) {
     const back = e.rolledBack;
     fail(`${hidden(e.message)}. ${back?.state === 'abandoned' ? 'Nothing was switched; the running release is unchanged.'
       : back?.state === 'rolled-back' ? `Rolled back: the previous release set is back in place.${keptNote}`
-      : back?.state === 'rollback-incomplete' ? `Rolled back, except files changed since the migration ran: ${back.result?.conflicts?.join(', ') || back.result?.message}.`
+      : back?.state === 'rollback-incomplete' ? `Rolled back, except files changed since the migration ran: ${back.result?.conflicts?.join(', ') || back.result?.message}.${keptNote}`
         : `The rollback did not finish (${hidden(e.rollbackError?.message ?? 'unknown')}): run ${recoverCommand(WS)}`}`);
   }
 }

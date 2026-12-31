@@ -30,7 +30,7 @@ export function gitStep(ws, files, own = []) {
     if (hidden.length) {
       const rest = gitStep(ws, files.filter((f) => !hidden.includes(f)));
       const more = hidden.map((f) => (f === CORE_RULES_FILE ? `Git ignores ${f}, so another computer has no rules until its own update`
-        : asks('ls-files', '--error-unmatch', '--', CORE_RULES_FILE) ? `your own file was in Git and is not any more, because Git ignores ${f}: git add -f ${f} keeps it there` : null));
+        : asks('ls-files', '--error-unmatch', '--', CORE_RULES_FILE) ? `your own file was in Git and is not any more: Git ignores ${f}` : null));
       return [rest, ...more].filter(Boolean).join('; ') || null;
     }
     const ignored = unseen;
@@ -58,8 +58,8 @@ export function rulesWritten(ws, run) {
   const wrote = (file) => own.some((e) => ['create', 'write'].includes(e.op) && (e.via ?? e.path) === file);
   const files = [CORE_RULES_FILE, 'CLAUDE.md'].filter(wrote);
   if (!files.length) return [];
-  const beside = own.find((e) => e.op === 'create' && /(?:^|\/)dodd-core\.own(?:-\d+)?\.md$/.test(e.via ?? e.path));
-  const moved = beside && (beside.via ?? beside.path);
+  const away = own.find((e) => e.op === 'move');
+  const moved = away && (away.viaTo ?? away.to);
   const what = [wrote('CLAUDE.md') && `CLAUDE.md was changed${wrote(CORE_RULES_FILE) ? '' : `: it imports ${CORE_RULES_FILE} now`}`, wrote(CORE_RULES_FILE) && `${CORE_RULES_FILE} ${wrote('CLAUDE.md') ? '' : 'was '}written`,
     moved && `your own file of that name is ${moved} now`].filter(Boolean);
   // CLAUDE.md now leads to the copy, so one that was there before has to be in Git, too.

@@ -398,7 +398,7 @@ try {
     r = run(`# W\n@${coreFile}\n`, edited, ignoring);
     check('said: nor is a copy with words of the owner that Git ignores', r.copy === edited && !lines(r).join().includes('add -f') && lines(r)[1].includes('commit CLAUDE.md') && lines(r)[1].includes(`Git ignores ${COPY}`), said(r));
     r = run(`# W\n@${coreFile}\n`, '# My notes\n', (ws) => { put(path.join(ws, '.gitignore'), '.claude/\n'); inGit(ws); git(ws, 'add', '-f', COPY); git(ws, 'commit', '-qm', 'y'); });
-    check("said: the owner's file was in Git although its folder is ignored: how it stays there", lines(r)[1].includes(`commit ${COPY} and CLAUDE.md`) && lines(r)[1].includes(`your own file was in Git and is not any more, because Git ignores ${OWN}: git add -f ${OWN} keeps it there`), said(r));
+    check("said: the owner's file was in Git although its folder is ignored: it is not any more, and nothing adds it", lines(r)[1].includes(`commit ${COPY} and CLAUDE.md`) && lines(r)[1].includes(`your own file was in Git and is not any more: Git ignores ${OWN}`) && !lines(r)[1].includes('add -f'), said(r));
     for (const [what, copy] of [['nothing to do', good], ['a newer copy', newer], ['an edited copy', edited]]) {
       r = run('# W\n', copy, inGit);
       check(`said: with ${what} nothing claims to be written`, r.ok && !lines(r).length, said(r));
@@ -410,12 +410,15 @@ try {
     let u = undo(r);
     check('0021: --revert after a newer copy was left alone: every byte as before', u.status === 0 && read(path.join(r.ws, 'CLAUDE.md')) === `# W\r\n@${coreFile}\r\nlast` && read(path.join(r.ws, COPY)) === newer, u.out);
     // A way back that was stopped behind the files, before it was noted: the next one takes the same run back again.
-    r = run(`# W\n@${coreFile}\n`, 'my original file\n', process.platform === 'win32' ? () => {} : (ws) => fs.chmodSync(path.join(ws, COPY), 0o600));
-    const ownMode = process.platform === 'win32' ? null : fs.statSync(path.join(r.ws, OWN)).mode & 0o777;
+    r = run(`# W\n@${coreFile}\n`, 'my original file\n');
     const ownRun = Object.values(JSON.parse(read(path.join(r.ws, '.dodd', 'migrations.json'))).applied)[0].run;
     const twiceBack = [1, 2].map(() => revertMigrationRun(r.ws, ownRun, path.join(r.ws, '.dodd')));
     check("0021: the owner's file of that name comes back, also when the same run is taken back twice", twiceBack.every((x) => x.state === 'reverted') && read(path.join(r.ws, COPY)) === 'my original file\n' && !fs.existsSync(path.join(r.ws, OWN)) && read(path.join(r.ws, 'CLAUDE.md')) === `# W\n@${coreFile}\n`, JSON.stringify(twiceBack));
-    if (ownMode !== null) check("0021: the owner's file keeps its rights, moved and back", ownMode === 0o600 && (fs.statSync(path.join(r.ws, COPY)).mode & 0o777) === 0o600, ownMode.toString(8));
+    r = run(`# W\n@${coreFile}\n`, 'my original file\n');
+    fs.appendFileSync(path.join(r.ws, COPY), 'my later words\n');
+    const later = read(path.join(r.ws, COPY));
+    u = undo(r);
+    check("0021: --revert leaves a changed copy alone, and then the owner's own file stays beside it", u.status !== 0 && read(path.join(r.ws, COPY)) === later && read(path.join(r.ws, OWN)) === 'my original file\n', u.out);
     r = run(`# W\n@${coreFile}\n`, null);
     fs.writeFileSync(path.join(r.ws, COPY), newer);
     u = undo(r);
