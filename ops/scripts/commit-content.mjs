@@ -321,7 +321,9 @@ function changed() {
   links = [];
   for (const root of roots) checkSelection(root, LEAVES_OUT);
   const without = links.map((abs) => `:(exclude,literal)${path.relative(WS, abs).split(path.sep).join('/')}`);
-  const raw = git(['status', '--porcelain=v1', '--no-renames', '-z', '--untracked-files=all', '--', ...pathspecs, ...without]).stdout;
+  // Only to spare Git the way there: what lies below a link is dropped here in any case. Very many names don't fit into one command.
+  const spare = without.join(' ').length < 8000 ? without : [];
+  const raw = git(['status', '--porcelain=v1', '--no-renames', '-z', '--untracked-files=all', '--', ...pathspecs, ...spare]).stdout;
   const parts = raw.split('\0');
   const list = [];
   for (let i = 0; i < parts.length; i++) {
@@ -778,9 +780,13 @@ if (findings.length) {
   files = rest;
   nulList = files.join('\0') + '\0';
   present = files.filter((f) => !deleted.has(f));
+  // Out of the snapshot too: a deleted path can be a folder now, and Git would add all that is in it.
+  for (const f of found) fs.rmSync(path.join(snapshot, f), { force: true });
   git(['read-tree', parent || '--empty'], { env: isolated });
   stage();
-  if (scanStaged(present, '', isolated).length) refuse('the secret scan still finds something in the files that were left; nothing committed', 1);
+  // Ask the index itself what would be committed, not the list that was handed to Git.
+  const now = git(parent ? ['diff-index', '--cached', '--name-only', '--no-renames', '-z', parent] : ['ls-files', '-z'], { env: isolated }).stdout.split('\0').filter(Boolean);
+  if (now.some((f) => !files.includes(f)) || scanStaged(now, '', isolated).length) refuse('a file with a finding could not be left out; nothing committed', 1);
 }
 
 // The commit message: subject, the file list (short), trailers.

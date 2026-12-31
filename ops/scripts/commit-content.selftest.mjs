@@ -929,6 +929,24 @@ for (const recorded of [true, false]) {
   check('one out: no pushed version ever held the key', !g(remote, 'log', '-p', 'main').includes(fake));
 }
 
+// A committed file is a folder now, with a key in it: the path that Git calls deleted must not bring the folder along.
+for (const beside of [true, false]) {
+  const { ws, remote } = setup();
+  const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5);
+  put(path.join(ws, 'content/notes'), 'a file\n');
+  run(ws, ['--machine', '--push']);
+  fs.rmSync(path.join(ws, 'content/notes'));
+  put(path.join(ws, 'content/notes/secret.md'), `token: ${fake}\n`);
+  if (beside) put(path.join(ws, 'content/notes/fine.md'), 'fine\n');
+  const r = run(ws, ['--machine', '--push']);
+  const label = `one out: a file that became a folder with a key${beside ? ' and another file' : ''}`;
+  check(`${label}: the key is in no commit and not in the index`, r.status === 1 && !g(ws, 'log', '-p', '--all').includes(fake) && !g(ws, 'ls-files').includes('secret.md'), r.out);
+  check(`${label}: the rest is committed`, filesIn(ws).join() === ['content/notes', ...(beside ? ['content/notes/fine.md'] : [])].join(), filesIn(ws).join() + r.out);
+  put(path.join(ws, 'content/notes/secret.md'), 'taken out\n');
+  const next = run(ws, ['--machine', '--push']);
+  check(`${label}: after the repair all is pushed`, next.status === 0 && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD') && !g(remote, 'log', '-p', 'main').includes(fake), next.out);
+}
+
 // 14c. --machine leaves out a link and all below it, and names the link, not what it leads to.
 {
   const { ws, dir, remote } = setup();
@@ -962,6 +980,20 @@ for (const recorded of [true, false]) {
   const named = run(ws, ['--machine', '--no-push']);
   check('link out: a link whose name holds a key is not named', named.status !== 0 && !named.out.includes(fake.slice(4, 20)) && /a name that is not shown/.test(named.out), named.out);
   fs.unlinkSync(path.join(ws, 'content', fake));
+}
+
+// So many links, as a package manager makes them, that their names don't fit into one command line.
+{
+  const { ws, dir } = setup();
+  const outside = path.join(dir, 'outside');
+  put(path.join(outside, 'external-canary.md'), 'outside\n');
+  const many = path.join(ws, 'content/missions/m1/_tools/node_modules');
+  fs.mkdirSync(many, { recursive: true });
+  for (let i = 0; i < 600; i++) fs.symlinkSync(outside, path.join(many, `a-package-with-a-rather-long-name-${i}`), process.platform === 'win32' ? 'junction' : 'dir');
+  put(path.join(ws, 'content/missions/m1/fine.md'), 'fine\n');
+  const r = run(ws, ['--machine', '--push']);
+  check('link out: 600 links are left out too, and the rest is committed', r.status === 2 && filesIn(ws).join() === 'content/missions/m1/fine.md' && /and 580 more/.test(r.out)
+    && !r.out.includes('external-canary') && stop(ws)?.why === 'link', r.out);
 }
 
 // 15. A push that was stopped on purpose is remembered for the dashboard until the next good one.
