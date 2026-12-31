@@ -987,6 +987,83 @@ for (const [label, from, to, at] of [
   }
 }
 
+// The hard form: in the renamed folder a committed file is changed too, below it is another folder, and a letter that Git doesn't fold.
+for (const [label, from, to, ignorecase] of [
+  ['renamed in case, old and new files', 'content/Notes', 'content/notes', null],
+  ['renamed in case, a letter that Git does not fold', 'content/\u00dcbung', 'content/\u00fcbung', null],
+  ['renamed in case, core.ignorecase off', 'content/Notes', 'content/notes', 'false'],
+]) {
+  const { ws, remote } = setup();
+  const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5);
+  g(ws, 'config', 'core.quotepath', 'false');
+  if (ignorecase) g(ws, 'config', 'core.ignorecase', ignorecase);
+  for (const n of ['a.md', 'b.md', 'Sub/c.md']) put(path.join(ws, from, n), 'old\n');
+  run(ws, ['--machine', '--push']);
+  fs.renameSync(path.join(ws, from), path.join(ws, 'content/between'));
+  fs.renameSync(path.join(ws, 'content/between'), path.join(ws, to));
+  const folds = fs.existsSync(path.join(ws, from)), at = folds ? from : to;
+  put(path.join(ws, to, 'a.md'), 'changed\n');
+  fs.rmSync(path.join(ws, to, 'b.md'));
+  put(path.join(ws, to, 'Sub/new.md'), 'new\n');
+  put(path.join(ws, to, 'new.md'), `token: ${fake}\n`);
+  put(path.join(ws, 'content/tasks/T-0002.md'), 'fine\n');
+  let r = run(ws, ['--machine', '--push']);
+  const has = (name) => g(ws, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').includes(name);
+  check(`${label}: all but the file with a key is saved`, r.status === 1 && g(ws, 'show', `HEAD:${at}/a.md`) === 'changed' && !has(`${from}/b.md`) && has(`${at}/Sub/new.md`) && has('content/tasks/T-0002.md') && !has(`${at}/new.md`), r.out);
+  check(`${label}: the file with a key is named as on the disk`, r.out.includes(`${to}/new.md  token-github`), r.out);
+  put(path.join(ws, to, 'new.md'), 'taken out\n');
+  r = run(ws, ['--machine', '--push']);
+  check(`${label}: after the repair all is pushed, and the key never was`, r.status === 0 && has(`${at}/new.md`) && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD') && !g(ws, 'log', '-p', '--all').includes(fake), r.out);
+  check(`${label}: one folder stays one folder`, new Set(g(ws, 'ls-files', 'content').split('\n').map((n) => n.split('/')[1]).filter((n) => n.toLowerCase() === from.split('/')[1].toLowerCase())).size === 1, g(ws, 'ls-files', 'content'));
+  const head = g(ws, 'rev-parse', 'HEAD');
+  r = run(ws, ['--machine', '--push']);
+  check(`${label}: a run with nothing new is no failure and makes no commit`, r.status === 0 && g(ws, 'rev-parse', 'HEAD') === head, r.out);
+}
+
+// Two spellings of one folder that an earlier version committed: one file is listed twice, and both follow it.
+{
+  const { ws } = setup();
+  put(path.join(ws, 'content/Two/a.md'), 'old\n');
+  if (fs.existsSync(path.join(ws, 'content/two'))) {
+    run(ws, ['--machine']);
+    g(ws, 'config', 'core.ignorecase', 'false');
+    g(ws, 'update-index', '--add', '--cacheinfo', `100644,${g(ws, 'rev-parse', 'HEAD:content/Two/a.md')},content/two/a.md`);
+    g(ws, 'commit', '-q', '-m', 'both');
+    put(path.join(ws, 'content/Two/a.md'), 'new\n');
+    put(path.join(ws, 'content/Two/b.md'), 'new\n');
+    const r = run(ws, ['--machine']);
+    check('two spellings of one folder: a change is saved', r.status === 0 && g(ws, 'show', 'HEAD:content/Two/a.md') === 'new' && g(ws, 'show', 'HEAD:content/two/a.md') === 'new' && filesIn(ws).some((n) => n.endsWith('/b.md')), r.out);
+  }
+}
+
+// Only the new file of a folder that took a file's place is named: the file goes with it, and the ledger says so.
+{
+  const { ws } = setup();
+  put(path.join(ws, 'content/b'), 'a file\n');
+  run(ws, ['--machine', '--push']);
+  fs.rmSync(path.join(ws, 'content/b'));
+  put(path.join(ws, 'content/b/c.md'), 'new\n');
+  const r = run(ws, ['--paths', 'content/b/c.md', '--no-push']);
+  check('a folder in place of a file, only its file named: both are in the commit and the ledger', r.status === 0 && filesIn(ws).join() === 'content/b,content/b/c.md' && [...ledger(ws).at(-1).paths].sort().join() === 'content/b,content/b/c.md', r.out);
+  check('a folder in place of a file, only its file named: nothing is left', !g(ws, 'status', '--porcelain'), g(ws, 'status', '--porcelain'));
+}
+
+// Line ends that Git converts: the file is listed as changed, and nothing of it would be committed.
+{
+  const { ws, remote } = setup();
+  put(path.join(ws, '.gitattributes'), '* text=auto\n');
+  put(path.join(ws, 'content/ends.md'), 'one\ntwo\n');
+  g(ws, 'add', '.gitattributes', 'content/ends.md');
+  g(ws, 'commit', '-q', '-m', 'ends');
+  put(path.join(ws, 'content/ends.md'), 'one\r\ntwo\r\n');
+  let r = run(ws, ['--machine', '--push']);
+  check('line ends only: the job does not fail', r.status === 0, r.out);
+  put(path.join(ws, 'content/tasks/T-0002.md'), 'fine\n');
+  put(path.join(ws, 'content/ends.md'), 'one\r\ntwo\r\n');
+  r = run(ws, ['--machine', '--push']);
+  check('line ends only: another file beside it is saved, and the ledger has only that', r.status === 0 && filesIn(ws).join() === 'content/tasks/T-0002.md' && ledger(ws).at(-1).paths.join() === 'content/tasks/T-0002.md', r.out);
+}
+
 // 14c. --machine leaves out a link and all below it, and names the link, not what it leads to.
 {
   const { ws, dir, remote } = setup();

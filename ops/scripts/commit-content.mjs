@@ -709,7 +709,7 @@ if (!list.length) {
   if (PUSH) publish();
   process.exit(0);
 }
-let files = list.map((c) => c.file);
+const files = list.map((c) => c.file);
 // Do not turn another writer's partial staging into a full-file commit (or
 // destroy its staged version when a scan/commit fails). Unrelated staged paths
 // remain supported because the private index starts from HEAD.
@@ -720,6 +720,32 @@ if (staged.length) {
 }
 
 const deleted = new Set(list.filter(isDeletion).map((c) => c.file));
+/** Where the disk doesn't tell upper from lower case, a folder can be renamed only in case. Git goes on with the committed spelling
+ *  for the files it has, and with the one on the disk for new ones. All go under the committed one here, or one folder would become two. */
+function committedName() {
+  const known = new Map(); // in lower case -> the committed spellings, of files and folders
+  for (const file of git(['ls-tree', '-r', '-z', '--name-only', 'HEAD'], { allowFail: true }).stdout?.split('\0') ?? []) {
+    for (let p = file; p && p !== '.'; p = path.posix.dirname(p)) {
+      const low = p.toLowerCase();
+      if (!known.has(low)) known.set(low, new Set());
+      else if (known.get(low).has(p)) break;
+      known.get(low).add(p);
+    }
+  }
+  // The same thing on the disk under two spellings: it is found under this one too, but its folder doesn't list it.
+  const alias = (p) => fs.lstatSync(path.join(WS, p), { throwIfNoEntry: false }) && !fs.readdirSync(path.join(WS, path.dirname(p))).includes(path.basename(p));
+  return (file) => {
+    let name = '';
+    for (const part of file.split('/')) {
+      const want = name + part, spellings = known.get(want.toLowerCase());
+      name = (!spellings || spellings.has(want) ? want : [...spellings].find((p) => p.startsWith(name) && alias(p)) ?? want) + '/';
+    }
+    return name.slice(0, -1);
+  };
+}
+const nameOf = list.some((c) => c.x === '?') ? committedName() : (file) => file;
+/** `file` is the name that Git's status gave, `name` the one in the commit. The scan, the commit and the ledger go by `name`. */
+let items = list.map((c) => ({ file: c.file, name: c.x === '?' ? nameOf(c.file) : c.file, gone: isDeletion(c) }));
 const index = path.resolve(WS, git(['rev-parse', '--git-path', 'index']).stdout.trim());
 const lock = index + '.lock';
 const scratch = fs.mkdtempSync(path.join(path.dirname(index), 'content-snapshot-'));
@@ -734,7 +760,8 @@ process.once('exit', cleanup);
 fs.mkdirSync(snapshot);
 // Read each file through one descriptor. A replacement before or during
 // the read must still match the checked file identity and directory chain.
-for (const file of files.filter((f) => !deleted.has(f))) {
+const written = new Map();
+for (const { file, name } of items.filter((i) => !i.gone)) {
   const before = checkSelection(file);
   if (!before?.isFile()) refuse('selected file disappeared or changed type');
   const fd = fs.openSync(path.join(WS, file), 'r');
@@ -744,7 +771,10 @@ for (const file of files.filter((f) => !deleted.has(f))) {
     if (!matches(fs.fstatSync(fd))) refuse('selected file replaced while opening');
     const bytes = fs.readFileSync(fd);
     if (!matches(fs.fstatSync(fd)) || !matches(checkSelection(file))) refuse('selected file changed during snapshot');
-    const dest = path.join(snapshot, file);
+    const dest = path.join(snapshot, name);
+    const low = name.toLowerCase(), version = [before.dev, before.ino, before.size, before.ctimeMs].join();
+    if (written.get(low) === version && fs.existsSync(dest)) continue; // Git listed one file under two spellings
+    written.set(low, version);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, bytes, { flag: 'wx', mode: before.mode & 0o777 });
   } finally { fs.closeSync(fd); }
@@ -767,56 +797,62 @@ const fileArgs = ['--pathspec-from-file=-', '--pathspec-file-nul'];
 const nul = (list) => list.map((s) => s + '\0').join('');
 validate(files, deleted);
 const base = parent || git(['mktree'], { input: '' }).stdout.trim();
-/** Stages `files` and asks the index itself what would be committed: [{ mode, oid, name, file }], mode 000000 for a deletion.
- *  `name` is Git's. Where case doesn't count, a new file in a folder that was renamed only in case gets the folder's committed
- *  spelling, so it can differ from `file`, the name on the disk. Scan, commit and ledger go by `name`. */
+/** Stages `items` name by name (`git add` looks for patterns in folders, and misses a file whose folder is spelled another way),
+ *  then asks the index itself what would be committed: [{ mode, oid, name }], mode 000000 for a deletion. */
 function stage() {
-  git(['add', '-f', ...fileArgs], { input: nul(files), env: { ...isolated, GIT_WORK_TREE: snapshot } });
-  const exact = new Set(files), folded = new Map();
-  for (const f of files) folded.set(f.toLowerCase(), folded.has(f.toLowerCase()) ? null : f);
-  const fileOf = (name) => (exact.has(name) ? name : folded.get(name.toLowerCase()));
+  const names = new Set(items.map((i) => i.name));
+  git(['update-index', '--add', '--remove', '--replace', '-z', '--stdin'], { input: nul([...names]), env: { ...isolated, GIT_WORK_TREE: snapshot } });
   const raw = git(['diff-index', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z', base], { env: isolated }).stdout.split('\0');
   const entries = [];
   for (let i = 0; i + 1 < raw.length; i += 2) {
     const [, mode, , oid] = raw[i].split(' ');
-    entries.push({ mode, oid, name: raw[i + 1], file: fileOf(raw[i + 1]) });
+    entries.push({ mode, oid, name: raw[i + 1] });
   }
-  if (entries.some((e) => !e.file)) refuse('Git staged a file that was not selected; nothing committed', 3);
+  // A file and a folder can't have the same name, so one that was not selected goes when the other one comes.
+  const replaced = (e) => isGone(e) && [...names].some((n) => n.startsWith(e.name + '/') || e.name.startsWith(n + '/'));
+  if (entries.some((e) => !names.has(e.name) && !replaced(e))) refuse('Git staged a file that was not selected; nothing committed', 3);
   // A file that is not in the commit must at least be known to the index, as one that matches HEAD after all.
-  const seen = new Set(entries.map((e) => e.file));
-  const rest = files.filter((f) => !deleted.has(f) && !seen.has(f));
+  const seen = new Set(entries.map((e) => e.name));
+  const rest = items.filter((i) => !i.gone && !seen.has(i.name));
   if (rest.length) {
-    const known = new Set(git(['ls-files', '-z'], { env: isolated }).stdout.split('\0').map((n) => n.toLowerCase()));
-    if (rest.some((f) => !known.has(f.toLowerCase()))) refuse('Git did not stage a selected file; nothing committed', 3);
+    const known = new Set(git(['ls-files', '-z'], { env: isolated }).stdout.split('\0'));
+    if (rest.some((i) => !known.has(i.name))) refuse('Git did not stage a selected file; nothing committed', 3);
   }
   return entries;
 }
 const isGone = (e) => e.mode === '000000';
-/** The secret scan of what would be committed, with the names on the disk. */
-function scanEntries(entries) {
-  const files = new Map(entries.filter((e) => !isGone(e)).map((e) => [e.name, e.file]));
-  return scanStaged([...files.keys()], '', isolated).map((f) => ({ ...f, file: files.get(f.file) }));
-}
+const scanEntries = (entries) => scanStaged(entries.filter((e) => !isGone(e)).map((e) => e.name), '', isolated);
+/** The name on the disk, for a person who looks for the file. */
+const onDisk = (name) => items.findLast((i) => i.name === name)?.file ?? name;
 let entries = stage();
-const findings = scanEntries(entries);
+const findings = scanEntries(entries).map((f) => ({ name: f.file, file: onDisk(f.file), rule: f.rule }));
 if (findings.length) {
-  const found = new Set(findings.map((f) => f.file));
-  const rest = files.filter((f) => !found.has(f));
+  const found = new Set(findings.map((f) => f.name));
+  const rest = items.filter((i) => !found.has(i.name));
   const goesOn = LEAVES_OUT && rest.length > 0;
   console.error(`[commit-content] secret scan: ${findings.length} finding(s); ${goesOn ? `${found.size} file(s) left out of this commit` : "nothing committed, this run's staging undone"}:`);
   for (const f of findings) console.error(`  ${f.file}  ${f.rule}`);
-  stopped('key', [...found]);
+  stopped('key', findings.map((f) => f.file));
   console.error('[commit-content] remove the secret from the file (or move the file out of the paths) and run again.');
   if (!goesOn) process.exit(1);
   // Start the private index again from HEAD: what was left out keeps its committed version there and in the workspace index.
-  files = rest;
+  items = rest;
   // Out of the snapshot too: a deleted path can be a folder now, and Git would add all that is in it.
   for (const f of found) fs.rmSync(path.join(snapshot, f), { force: true });
   git(['read-tree', parent || '--empty'], { env: isolated });
   entries = stage();
   if (scanEntries(entries).length) refuse('the rest could not be told apart from what was left out; nothing committed', 1);
 }
-if (!entries.length) refuse('nothing to commit: the selected files already match HEAD', 3);
+if (!entries.length) {
+  // Only line ends that Git converts, or another spelling of a name: for the job that is no fault, or it would fail at each run.
+  if (!LEAVES_OUT) refuse('nothing to commit: the selected files already match HEAD', 3);
+  out('nothing to commit: the changed files match HEAD');
+  process.off('exit', cleanup);
+  cleanup();
+  if (findings.length || links.length) process.exit(findings.length ? 1 : 2);
+  if (PUSH) publish();
+  process.exit(0);
+}
 const committed = entries.map((e) => e.name);
 
 // The commit message: subject, the file list (short), trailers.
