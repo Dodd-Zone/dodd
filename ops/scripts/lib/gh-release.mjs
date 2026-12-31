@@ -118,6 +118,22 @@ function parsed(text) {
 const isRed = (job) => ['failure', 'cancelled', 'timed_out'].includes(job.state);
 
 /**
+ * Whether a run of the release workflow publishes with files for Macs: 'with', 'without' or 'unknown'.
+ * `jobs`: all jobs of the run as gh lists them, the skipped ones too. A tag's push always has them. By
+ * hand GitHub does not say what was chosen, only which jobs the run has: the Mac jobs carry their
+ * system's name once they are part of the run; left out, `mac` stays one skipped job beside the builds.
+ * A run that stopped before its jobs were settled tells nothing.
+ */
+function macsOfRun(run, jobs) {
+  if (run.event === 'push') return 'with';
+  if (jobs.some((j) => /^mac \(darwin-[a-z0-9]+\)$/.test(j.name))) return 'with';
+  const left = jobs.some((j) => /^mac( \(\$\{\{[^}]*\}\}\))?$/.test(j.name) && j.conclusion === 'skipped');
+  const tagged = jobs.some((j) => j.name === 'tag' && j.conclusion === 'success');
+  const built = jobs.some((j) => /^build \((win32|linux)-[a-z0-9]+\)$/.test(j.name));
+  return left && tagged && built ? 'without' : 'unknown';
+}
+
+/**
  * Wait until the release workflow has published v<version>.
  * Returns { state, url, run, jobs, mac, error }:
  *   published  the release is out with its files; `mac`: it has files for Macs
@@ -126,10 +142,12 @@ const isRed = (job) => ['failure', 'cancelled', 'timed_out'].includes(job.state)
  *   stuck      a run still goes, but a job of it is red, so it can't publish any more; `jobs` as for timeout.
  *              Said as soon as nothing of it runs, only waits: a Mac can wait for a day
  *   timeout    a run still goes; `jobs`: those that have not passed yet
+ *   ending     the time is up while a run is closing: all of it that has not passed is red
  *   norun      no run started within `startMs`
  *   nodraft    the tag has no release and no draft, `tries` times in a row (a new one can take a moment to show)
  *   error      gh failed `tries` times in a row
- * `red`, with stuck and timeout: a newer run that has ended red, as { run, jobs }, else null.
+ * `red`, with stuck, timeout and ending: a newer run that has ended red, as { run, jobs }, else null.
+ * `others`, with the same: the other runs that still go. Every run given back has `macs` (macsOfRun).
  * The runs are read before the release: a run that ended has published by then, or never will.
  */
 export function waitForRelease({ repo, version, env = process.env, timeoutMs = 60 * 60_000, startMs = 5 * 60_000, intervalMs = 20_000, tries = 5, log = () => {}, run = runGh, sleep = sleepSync, now = Date.now }) {
@@ -144,9 +162,19 @@ export function waitForRelease({ repo, version, env = process.env, timeoutMs = 6
     const value = r.status === 0 ? parsed(r.stdout) : null;
     return { value, error: value ? null : firstLine(r.stderr) || (r.status === 0 ? 'unreadable gh output' : `gh exited ${r.status}`) };
   };
-  const jobsOf = (id) => (ask(['run', 'view', String(id), '--repo', repo, '--json', 'jobs']).value?.jobs ?? [])
-    .filter((j) => !(j.status === 'completed' && ['success', 'skipped', 'neutral'].includes(j.conclusion)))
-    .map((j) => ({ name: j.name, state: j.status === 'completed' ? j.conclusion : j.status }));
+  // A run, what it publishes, and those of its jobs that have not passed.
+  const look = (one) => {
+    const all = ask(['run', 'view', String(one.databaseId), '--repo', repo, '--json', 'jobs']).value?.jobs ?? [];
+    const jobs = all.filter((j) => !(j.status === 'completed' && ['success', 'skipped', 'neutral'].includes(j.conclusion)))
+      .map((j) => ({ name: j.name, state: j.status === 'completed' ? j.conclusion : j.status }));
+    return { run: { ...one, macs: macsOfRun(one, all) }, jobs };
+  };
+  // Said while it waits, too: a run without the Macs may publish before the time is up.
+  const macsNote = ({ run: r }) => ({
+    with: '',
+    without: `\n  CAREFUL: ${r.url} was started without the Mac: it publishes a release without files for Macs, and that can't be undone`,
+    unknown: `\n  CAREFUL: GitHub does not tell (yet) whether ${r.url} was started without the Mac. If it was, the release has no files for Macs, and that can't be undone`,
+  })[r.macs];
   for (;;) {
     const listed = ask(['run', 'list', '--repo', repo, '--workflow', RELEASE_WORKFLOW_FILE, '--branch', tag, '--json', 'databaseId,status,conclusion,event,headBranch,url']);
     const rel = ask(['release', 'view', tag, '--repo', repo, '--json', 'isDraft,url,assets']);
@@ -164,21 +192,25 @@ export function waitForRelease({ repo, version, env = process.env, timeoutMs = 6
       const runs = listed.value.filter((r) => r.headBranch === tag && ['push', 'workflow_dispatch'].includes(r.event)).sort((a, b) => b.databaseId - a.databaseId);
       const going = runs.find((r) => r.status !== 'completed');
       const waited = now() - start;
+      let live = [];
       // A run that passed a moment ago may not show in the release yet: look once more.
       const lookAgain = runs.length && !going && runs[0].conclusion === 'success' && !ended;
       ended = runs.length > 0 && !going;
-      if (ended && !lookAgain) return { ...base, state: 'failed', run: runs[0], jobs: jobsOf(runs[0].databaseId) };
+      if (ended && !lookAgain) return { ...base, state: 'failed', ...look(runs[0]) };
       if (going) {
-        const jobs = jobsOf(going.databaseId);
+        live = runs.filter((r) => r.status !== 'completed').map(look);
+        const { run: seen, jobs } = live[0];
         const dead = jobs.some(isRed);
-        const onlyWaits = runs.filter((r) => r.status !== 'completed').length === 1 && !jobs.some((j) => j.state === 'in_progress');
+        const onlyWaits = live.length === 1 && !jobs.some((j) => j.state === 'in_progress') && !jobs.every(isRed);
         if ((dead && onlyWaits) || waited >= timeoutMs) {
-          const red = runs[0].status === 'completed' && runs[0].conclusion !== 'success' ? { run: runs[0], jobs: jobsOf(runs[0].databaseId) } : null;
-          return { ...base, state: dead ? 'stuck' : 'timeout', run: going, jobs, red };
+          const red = runs[0].status === 'completed' && runs[0].conclusion !== 'success' ? look(runs[0]) : null;
+          const others = live.slice(1).map((l) => l.run);
+          const state = !dead ? 'timeout' : jobs.every(isRed) ? 'ending' : 'stuck';
+          return { ...base, state, run: seen, jobs, red, others };
         }
       }
       if (!going && waited >= Math.min(startMs, timeoutMs)) return { ...base, state: 'norun' };
-      const line = lookAgain ? said : going ? `  ${RELEASE_WORKFLOW_FILE} builds and tests the files (${going.url}); waiting...` : `  waiting for ${RELEASE_WORKFLOW_FILE} to start on ${tag}...`;
+      const line = lookAgain ? said : going ? `  ${RELEASE_WORKFLOW_FILE} builds and tests the files (${going.url}); waiting...${live.map(macsNote).join('')}` : `  waiting for ${RELEASE_WORKFLOW_FILE} to start on ${tag}...`;
       if (line !== said) log(line);
       said = line;
     } else if (error && now() - start >= timeoutMs) return { ...base, state: 'error', error };
@@ -192,10 +224,22 @@ export function waitForRelease({ repo, version, env = process.env, timeoutMs = 6
  */
 export function releaseStandLines({ result, repo, version, commit, resume, gh = 'gh' }) {
   const tag = `v${version}`;
-  const { state, run, jobs, red } = result;
+  const { state, run, jobs, red, others = [] } = result;
   const on = `--repo ${repo}`;
   const byHand = (what) => `${gh} workflow run ${RELEASE_WORKFLOW_FILE} ${on} --ref ${tag} -f "what=${what}"`;
-  const jobText = jobs.map((j) => `${j.name}: ${j.state}`).join(', ');
+  const textOf = (list) => list.map((j) => `${j.name}: ${j.state}`).join(', ');
+  const jobText = textOf(jobs);
+  // What goes behind every line that lets a run publish.
+  const macsOf = (r) => r.macs ?? (r.event === 'push' ? 'with' : 'unknown');
+  const final = "the release then has no files for Macs, and that can't be undone";
+  const warning = (r) => ({
+    with: '',
+    without: `. CAREFUL: that run was started without the Mac: ${final}`,
+    unknown: `. CAREFUL: GitHub does not tell whether that run was started without the Mac. If it was, ${final}`,
+  })[macsOf(r)];
+  const withMacs = `  - to publish with the files for Macs for certain, start a new run: ${byHand('publish')}`;
+  // A run that was cancelled was ended on purpose, or by GitHub: it is not offered again beside one that goes.
+  const again = red && red.run.conclusion !== 'cancelled' ? red : null;
   const isMac = (j) => /^mac\b/.test(j.name);
   // The files are built; only the last job stopped, for example because there was no draft yet.
   const lastOnly = jobs.length > 0 && jobs.every((j) => j.name === 'publish');
@@ -218,23 +262,35 @@ export function releaseStandLines({ result, repo, version, commit, resume, gh = 
   ];
   if (state === 'failed') lines.push(`  - the run ${run.url} ended ${run.conclusion === 'success' ? 'without publishing (a dry run?)' : `red${jobText ? `: ${jobText}` : ''}`}`);
   if (state === 'timeout' || state === 'stuck') lines.push(`  - the run ${run.url} still goes${state === 'stuck' ? ", but it can't publish any more" : ''}${jobText ? `: ${jobText}` : ''}`);
-  if (red) lines.push(`  - the newer run ${red.run.url} ended red${red.jobs.length ? `: ${red.jobs.map((j) => `${j.name}: ${j.state}`).join(', ')}` : ''}`);
+  if (state === 'ending') lines.push(`  - the run ${run.url} still goes, but it is ending and can't publish any more${jobText ? `: ${jobText}` : ''}`);
+  if (red) lines.push(`  - the newer run ${red.run.url} ${again ? 'ended red' : 'was cancelled, so it is not offered again'}${red.jobs.length ? `: ${textOf(red.jobs)}` : ''}`);
+  for (const other of others) if (warning(other)) lines.push(`  - the run ${other.url} still goes too${warning(other)}. To end it: ${gh} run cancel ${other.databaseId} ${on}`);
   if (state === 'norun') lines.push(`  - no run of ${RELEASE_WORKFLOW_FILE} for the tag`);
   if (state === 'error') lines.push(`  - the build: not known, gh did not answer (${result.error})`);
   lines.push('How to go on:');
-  if (red) lines.push(`  - repeat the red jobs of the newer run: ${gh} run rerun ${red.run.databaseId} --failed ${on}`);
-  if (state === 'timeout') lines.push(`  - ${red ? 'or wait: the run that still goes' : 'wait: the run'} publishes the release by itself when all of its jobs have passed`);
+  if (again) {
+    lines.push(`  - repeat the red jobs of the newer run: ${gh} run rerun ${again.run.databaseId} --failed ${on}${warning(again.run)}`);
+    // Once, and after the line that ends a run without them: that one could publish first.
+    if (warning(again.run) && (state === 'ending' || !warning(run))) lines.push(withMacs);
+  }
+  if (state === 'timeout') {
+    lines.push(`  - ${again ? 'or wait: the run that still goes' : red ? 'wait: the run that still goes' : 'wait: the run'} publishes the release by itself when all of its jobs have passed${warning(run)}`);
+    if (warning(run)) lines.push(`    To keep it from publishing, end it: ${gh} run cancel ${run.databaseId} ${on}`, withMacs);
+  }
+  if (state === 'ending') lines.push('  - give it a moment to end: the next look says what can be repeated');
   if (state === 'stuck') {
     lines.push(`  - end the run, because only the jobs of an ended run can be repeated: ${gh} run cancel ${run.databaseId} ${on}`);
-    lines.push(`    When it has ended, repeat them: ${gh} run rerun ${run.databaseId} --failed ${on}`);
+    lines.push(`    When it has ended, repeat them: ${gh} run rerun ${run.databaseId} --failed ${on}${warning(run)}`);
+    if (warning(run)) lines.push(withMacs);
     if (!macOnly) lines.push(`  - the code is at fault: end the run, delete the draft (${gh} release delete ${tag} ${on}) and release the next patch: this version can't be repaired, since tags never move`);
   }
   if (state === 'failed' && run.conclusion !== 'success') {
-    lines.push(`  - ${lastOnly ? 'the files are built, only the last step stopped' : 'the runner or the network was at fault'}: repeat the red jobs: ${gh} run rerun ${run.databaseId} --failed ${on}`);
-    lines.push(`  - the run is older than 7 days, so its files are gone: build all again: ${byHand('publish')}`);
+    lines.push(`  - ${lastOnly ? 'the files are built, only the last step stopped' : 'the runner or the network was at fault'}: repeat the red jobs: ${gh} run rerun ${run.databaseId} --failed ${on}${warning(run)}`);
+    if (warning(run)) lines.push(withMacs);
+    lines.push(`  - if the run is older than 7 days, its files are gone: build all again: ${byHand('publish')}`);
     if (!macOnly && !lastOnly) lines.push(`  - the code is at fault: this version can't be repaired, since tags never move. Delete the draft (${gh} release delete ${tag} ${on}) and release the next patch`);
   } else if (state === 'norun' || state === 'failed') lines.push(`  - start the build by hand: ${byHand('publish')}`);
-  if (macOnly && !red) lines.push(`  - without the Mac: ${byHand('publish without Mac')}  (the release text then says so)`);
+  if (macOnly && !again && state !== 'ending') lines.push(`  - without the Mac: ${byHand('publish without Mac')}  (${final}; its text says so)`);
   lines.push(`  Then run this again; it goes on from here: ${resume}`);
   return lines;
 }

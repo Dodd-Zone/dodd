@@ -274,12 +274,15 @@ as soon as it is on `main`: it needs no files.
 
 | What happened | What to do |
 | --- | --- |
-| A runner failed, or a Mac never came | **Re-run failed jobs** on that run, within 7 days. The jobs that passed are not built again |
+| A runner failed, or a Mac never came | **Re-run failed jobs** on that run, within 7 days. The jobs that passed are not built again. If that run was started `publish without Mac`, the release then has no files for Macs, and that can't be undone: see below |
 | A build failed while a Mac's job still waits | That run can't publish any more. **Cancel workflow**, and when it has ended **Re-run failed jobs** |
-| The run is older than 7 days, so its files are gone | Actions > release-artifacts > **Run workflow**, "Use workflow from" the tag, `publish`. It builds all again |
-| No Mac comes at all | Actions > release-artifacts > **Run workflow**, "Use workflow from" the tag, `publish without Mac`. The release text then says so |
+| If the run is older than 7 days, its files are gone | Actions > release-artifacts > **Run workflow**, "Use workflow from" the tag, `publish`. It builds all again |
+| No Mac comes at all | Actions > release-artifacts > **Run workflow**, "Use workflow from" the tag, `publish without Mac`. The release then has no files for Macs, and that can't be undone. Its text says so |
+| The run to repeat, or to wait for, was started `publish without Mac`, or GitHub does not tell how it was started | It can publish a release without files for Macs, and that can't be undone. To publish with them, don't repeat it (end it with **Cancel workflow** if it still goes) and start a new run with `publish` |
+| A newer run was cancelled while another still goes | Don't repeat the cancelled one; go on with the one that goes |
+| A run is just ending with a red job | Give it a moment to end, then run `--finish` again: it says what can be repeated |
 | The code or the scripts failed | Delete the draft and release the next patch. The tag stays |
-| The run was stopped before its last step | **Re-run failed jobs**: nothing is public yet |
+| The run was stopped before its last step | **Re-run failed jobs**: nothing is public yet. Not if that run was, or may have been, started `publish without Mac`: see above |
 
 The workflow publishes only a tag whose commit is on `main` and that has exactly one draft. It never changes a release that is out: a second run ends without
 doing anything, so files for Macs can't be added later. Run by hand with `dry run`, it builds and tests and publishes nothing.
