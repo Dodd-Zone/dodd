@@ -153,9 +153,9 @@ export function revertRun(ws, runDir) {
   const conflicts = [];
   const root = real(ws);
   const at = (rel) => path.join(root, ...rel.split('/'));
-  // run.json is data: an entry whose path leaves the workspace is a conflict, never touched.
   // A new file where another one was moved away from: this run was taken back before, and that one stands here again.
-  const backBefore = (e, now) => e.op === 'create' && now !== null && record.entries.some((m) => m.op === 'move' && m.path === e.path && m.seq < e.seq && m.before.sha256 === now && inside(m.to) && !fs.existsSync(at(m.to)));
+  const backBefore = (e, now) => e.op === 'create' && now !== null && record.entries.some((m) => m.op === 'move' && m.path === e.path && m.seq < e.seq && m.before.sha256 === now && !isLink(at(e.path)) && inside(m.to) && !fs.existsSync(at(m.to)) && !isLink(at(m.to)));
+  // run.json is data: an entry whose path leaves the workspace is a conflict, never touched.
   const inside = (rel) => typeof rel === 'string' && !path.isAbsolute(rel) && !/^[a-zA-Z]:/.test(rel) && !rel.split(/[\\/]/).includes('..') && rel !== '';
   for (const e of [...record.entries].reverse()) {
     const within = (rel) => { if (!inside(rel)) return false; const r = path.relative(root, real(at(rel))); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };

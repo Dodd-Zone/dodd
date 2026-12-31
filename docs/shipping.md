@@ -387,7 +387,7 @@ From a core checkout: `node ops/scripts/upgrade.mjs --check`, then `node ops/scr
 
 - **A failed update of a single checkout goes back** with `git reset --hard`. Files that you changed since the update looked and that this would take are copied to
   `<workspace>/.dodd/updates/kept/<transaction>/` first, and commits stay as `refs/dodd/kept/<transaction>`. So does a file that holds only the
-  beginning of the new version: an update that was stopped can have cut it, or you. The last line names them, after `--recover` too.
+  beginning of the new version: an update that was stopped can have cut it, or you. The end of the output names them, after `--recover` too.
 - **Packs come along,** each to its newest release that works with the new core. A pack that has none stops the update and is named. Nothing moves
   down. A pack you adopted in the lock is never moved: install its new release and adopt that with `dodd packs lock`.
 - **It refuses** when files were changed by hand or Git can't say whether they were, when a release does not contain your local commits, or when a process holds a file
