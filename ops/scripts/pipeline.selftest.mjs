@@ -403,6 +403,12 @@ try {
     check('its dev clone is dev/packages/<pack>, not dev/versions/<pack>@<version>', VL.devOf(packs[0]) === path.join(vorg, 'dev', 'packages', 'p'), VL.devOf(packs[0]));
     check('a pack that is a plain checkout keeps its own folder', samePath(packs[1], plain) && path.relative(vorg, packs[1]) === path.join('packages', 'q'), packs[1]);
 
+    // A workspace in Git with modules of its own: it is no pack, and a clone of it would stand where the staging copy goes.
+    fs.mkdirSync(path.join(vws, 'ops', 'modules'), { recursive: true });
+    git(vws, 'init', '-q');
+    const own = prodPacks(VL, ['ops/modules', '../packages/p/modules']);
+    check('a workspace with modules of its own is not taken for a pack', own.length === 1 && own[0] === prodPack, own.join());
+
     // The real script: status names the pack by its packages path in prod and in dev.
     const out = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'staging.mjs'), 'status', '--org', vorg], { encoding: 'utf8' });
     const text = `${out.stdout}${out.stderr}`;

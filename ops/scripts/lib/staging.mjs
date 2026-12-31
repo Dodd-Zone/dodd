@@ -228,7 +228,7 @@ export function prodPacks(L, roots) {
     const top = tryGit(path.resolve(L.prodWs, withoutNamespace(r)), 'rev-parse', '--show-toplevel');
     if (!top) continue;
     const dir = installPath(top);
-    if (!inside(dir, L.org)) continue;
+    if (!inside(dir, L.org) || samePath(dir, L.prodWs)) continue; // the workspace's own modules: refresh copies them
     out.set(dir.toLowerCase(), dir);
   }
   return [...out.values()];
