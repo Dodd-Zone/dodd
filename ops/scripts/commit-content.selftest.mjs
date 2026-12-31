@@ -955,7 +955,7 @@ for (const [label, from, to, at] of [
 ]) {
   const { ws, remote } = setup();
   const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5);
-  const folds = g(ws, 'config', '--get', 'core.ignorecase') === 'true';
+  const folds = g(ws, 'config', '--default', 'false', '--get', 'core.ignorecase') === 'true';
   put(path.join(ws, from, 'old.md'), 'old\n');
   run(ws, ['--machine', '--push']);
   if (to) {
@@ -1043,22 +1043,57 @@ for (const [label, from, to, ignorecase] of [
   check('a letter that Git does not fold: after the repair nothing is left', r.status === 0 && !g(ws, 'status', '--porcelain') && g(ws, 'show', `HEAD:${to}`) === 'taken out' && !g(ws, 'log', '-p', '--all').includes(fake), r.out + g(ws, 'status', '--porcelain'));
 }
 
+// Only a part of the renamed folder is committed at first (a file still being written, or one that is named): the rest follows, and nothing stays double.
+for (const first of [['--machine', '--quiet-minutes', '10'], ['--paths', 'content/\u00fcbung/a.md']]) {
+  const { ws, remote } = setup();
+  g(ws, 'config', 'core.quotepath', 'false');
+  for (const n of ['a.md', 'b.md', 'c.md']) put(path.join(ws, 'content/\u00dcbung', n), 'old\n');
+  run(ws, ['--machine', '--push']);
+  fs.renameSync(path.join(ws, 'content/\u00dcbung'), path.join(ws, 'content/between'));
+  fs.renameSync(path.join(ws, 'content/between'), path.join(ws, 'content/\u00fcbung'));
+  if (!fs.existsSync(path.join(ws, 'content/\u00dcbung'))) continue; // here the two are different folders
+  for (const n of ['a.md', 'c.md']) fs.utimesSync(path.join(ws, 'content/\u00fcbung', n), new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
+  put(path.join(ws, 'content/\u00fcbung/b.md'), 'changed\n');
+  const listed = () => g(ws, 'ls-files', 'content').split('\n').filter((n) => /bung/.test(n)).map((n) => n.slice(-4)).sort().join();
+  run(ws, first);
+  check(`a part first (${first[0]}): every file is there once`, listed() === 'a.md,b.md,c.md', listed());
+  const r = run(ws, ['--machine', '--push']);
+  check(`a part first (${first[0]}): then the rest, once, under the new name`, r.status === 0 && listed() === 'a.md,b.md,c.md' && !/\u00dcbung/.test(g(ws, 'ls-files')) && !g(ws, 'status', '--porcelain') && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD'), r.out + g(ws, 'ls-files', 'content'));
+}
+
 // Named paths in the spelling on the disk: also what Git lists under the committed one, and the push takes it along.
 for (const [args, want] of [
   [['content/notes'], ['content/Notes/a.md', 'content/Notes/b.md', 'content/Notes/new.md']],
+  [['content/Notes'], ['content/Notes/a.md', 'content/Notes/b.md', 'content/Notes/new.md']],
   [['content/notes/a.md'], ['content/Notes/a.md']],
 ]) {
   const { ws, remote } = setup();
   for (const n of ['a.md', 'b.md']) put(path.join(ws, 'content/Notes', n), 'old\n');
   run(ws, ['--machine', '--push']);
-  if (fs.existsSync(path.join(ws, 'content/notes')) && g(ws, 'config', '--get', 'core.ignorecase') === 'true') {
+  if (fs.existsSync(path.join(ws, 'content/notes')) && g(ws, 'config', '--default', 'false', '--get', 'core.ignorecase') === 'true') {
     fs.renameSync(path.join(ws, 'content/Notes'), path.join(ws, 'content/between'));
     fs.renameSync(path.join(ws, 'content/between'), path.join(ws, 'content/notes'));
     put(path.join(ws, 'content/notes/a.md'), 'changed\n');
     put(path.join(ws, 'content/notes/new.md'), 'new\n');
     fs.rmSync(path.join(ws, 'content/notes/b.md'));
     const r = run(ws, ['--paths', ...args, '--push']);
-    check(`named in the new spelling: ${args.join()} is committed whole and pushed`, r.status === 0 && filesIn(ws).join() === want.join() && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD'), filesIn(ws).join() + r.out);
+    check(`named in either spelling: ${args.join()} is committed whole and pushed`, r.status === 0 && filesIn(ws).join() === want.join() && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD'), filesIn(ws).join() + r.out);
+  }
+}
+
+// A folder that Git folds, and in it one that it doesn't, named in the new spelling: the push takes it along.
+{
+  const { ws, remote } = setup();
+  put(path.join(ws, 'content/Notes/\u00c4/a.md'), 'old\n');
+  run(ws, ['--machine', '--push']);
+  for (const [a, b] of [['content/Notes/\u00c4', 'content/Notes/\u00e4'], ['content/Notes', 'content/notes']]) {
+    fs.renameSync(path.join(ws, a), path.join(ws, 'content/between'));
+    fs.renameSync(path.join(ws, 'content/between'), path.join(ws, b));
+  }
+  put(path.join(ws, 'content/notes/\u00e4/a.md'), 'changed\n');
+  if (fs.existsSync(path.join(ws, 'content/Notes'))) {
+    const r = run(ws, ['--paths', 'content/notes/\u00e4', '--push']);
+    check('two levels of both kinds: committed and pushed, nothing left', r.status === 0 && !g(ws, 'status', '--porcelain') && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD'), r.out + g(ws, 'status', '--porcelain'));
   }
 }
 

@@ -243,16 +243,19 @@ function spelling(file) {
   const ascii = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
   // Found under this spelling too, but its folder doesn't list it: another spelling of the same thing.
   const alias = (p) => fs.lstatSync(path.join(WS, p), { throwIfNoEntry: false }) && !fs.readdirSync(path.join(WS, path.dirname(p))).includes(path.basename(p));
-  let committed = '', name = '', isFile = false;
+  let committed = '', name = '';
   for (const part of file.split('/')) {
     const want = committed + part, all = spellings.get(want.toLowerCase());
     const found = !all || all.has(want) ? want : [...all.keys()].find((p) => p.startsWith(committed) && alias(p)) ?? want;
     const other = found.slice(committed.length);
     name += (spellings.folds && ascii(other) === ascii(part) ? other : part) + '/';
-    isFile = all?.get(found) === true;
     committed = found + '/';
   }
-  return { committed: committed.slice(0, -1), name: name.slice(0, -1), isFile };
+  return { committed: committed.slice(0, -1), name: name.slice(0, -1) };
+}
+/** The path as the disk spells it, or '' where nothing is. */
+function onDiskAs(file) {
+  try { return path.relative(fs.realpathSync.native(WS), fs.realpathSync.native(path.join(WS, file))).split(path.sep).join('/'); } catch { return ''; }
 }
 
 // Explicit paths stay inside the workspace; they become literal pathspecs.
@@ -264,8 +267,9 @@ for (const p of explicit) {
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) refuse(`path is outside the workspace (or is the workspace itself): ${p}`);
   const posix = rel.split(path.sep).join('/');
   if (posix === '.git' || posix.startsWith('.git/')) refuse(`path is inside .git: ${p}`);
-  // Git lists what it has under the committed spelling only.
-  for (const name of new Set([posix, spelling(posix).committed])) {
+  // Git lists what it has under the committed spelling, and new files under the one on the disk.
+  const { committed, name: into } = spelling(posix), disk = onDiskAs(posix);
+  for (const name of new Set([posix, committed, into, disk.toLowerCase() === posix.toLowerCase() ? disk : posix])) {
     pathspecs.push(`:(literal)${name}`);
     roots.push(name.split('/').join(path.sep));
   }
@@ -675,7 +679,8 @@ function publish() {
     const beforeBase = git(['merge-base', remoteRef, head]).stdout.trim();
     if (git(['-c', 'rebase.autoStash=false', '-c', 'rebase.updateRefs=false', 'rebase', '--onto', remoteRef, beforeBase], { allowFail: true }).status !== 0) {
       stopped('diverged');
-      if (git(['rebase', '--abort'], { allowFail: true }).status !== 0) refuse('rebase failed and could not be aborted; inspect repository state manually', 3);
+      const begun = ['rebase-merge', 'rebase-apply'].some((d) => fs.existsSync(path.resolve(WS, git(['rev-parse', '--git-path', d]).stdout.trim())));
+      if (begun && git(['rebase', '--abort'], { allowFail: true }).status !== 0) refuse('rebase failed and could not be aborted; inspect repository state manually', 3);
       refuse('rebase failed; aborted and kept pending commits locally', 3);
     }
     head = git(['rev-parse', 'HEAD']).stdout.trim();
@@ -764,9 +769,12 @@ function itemsOf(list) {
   const old = [];
   for (const [i, c] of list.entries()) {
     if (c.x !== '?') continue;
-    const { committed, name, isFile } = spelling(c.file);
+    const { name } = spelling(c.file);
     items[i].name = name;
-    if (committed !== name && isFile) old.push({ file: committed, name: committed, gone: true, renamedTo: name });
+    // Every committed spelling of this very file, also when its folder was committed under the new one before.
+    for (const [p, isFile] of spellings.get(c.file.toLowerCase()) ?? []) {
+      if (isFile && p !== name && onDiskAs(p) === onDiskAs(c.file)) old.push({ file: p, name: p, gone: true, renamedTo: name });
+    }
   }
   const names = new Set(old.map((o) => o.name));
   return [...items.filter((i) => !names.has(i.name)), ...old];
