@@ -38,7 +38,8 @@ export function rootsIn(text) {
   const rest = lines[at].slice(lines[at].indexOf(":") + 1).trim();
   let entries = [];
   if (rest.startsWith("[")) {
-    const flow = /^\[((?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^"'[\]{}#])*)\]\s*(?:#[^\n]*)?(?:\n|$)/.exec([rest, ...lines.slice(at + 1)].join("\n"));
+    // '' inside single quotes reads as two strings here: a second way to read it would double the work with every pair.
+    const flow = /^\[((?:"(?:[^"\\]|\\.)*"|'[^']*'|[^"'[\]{}#])*)\]\s*(?:#[^\n]*)?(?:\n|$)/.exec([rest, ...lines.slice(at + 1)].join("\n"));
     if (!flow) return null;
     entries = (flow[1].match(/(?:"(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^,"'])+/g) ?? []).filter((part) => part.trim()).map(entryOf);
   } else if (!rest || rest.startsWith("#")) {
