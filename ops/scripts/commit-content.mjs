@@ -249,9 +249,9 @@ const linkName = (abs) => {
   const name = path.relative(WS, abs).split(path.sep).join('/');
   return plain(name) ? name : '(a name that is not shown)';
 };
-const linked = (abs) => {
+const linked = (abs, more = '') => {
   stopped('link');
-  refuse(`refusing a symbolic link or junction in the selection: ${linkName(abs)}`);
+  refuse(`refusing a symbolic link or junction in the selection: ${linkName(abs)}${more}`);
 };
 // Git for Windows can descend into a junction during status itself. Walk
 // components first, then directories, without opening any linked target.
@@ -321,9 +321,10 @@ function changed() {
   links = [];
   for (const root of roots) checkSelection(root, LEAVES_OUT);
   const without = links.map((abs) => `:(exclude,literal)${path.relative(WS, abs).split(path.sep).join('/')}`);
-  // Only to spare Git the way there: what lies below a link is dropped here in any case. Very many names don't fit into one command.
-  const spare = without.join(' ').length < 8000 ? without : [];
-  const raw = git(['status', '--porcelain=v1', '--no-renames', '-z', '--untracked-files=all', '--', ...pathspecs, ...spare]).stdout;
+  // Git must not walk behind a link: it could lead back here, or to very many files. Windows takes 32,767 characters in one command.
+  if (without.join(' ').length > 24000) linked(links[0], ` and ${links.length - 1} more, too many to leave out`);
+  // Without the optional lock: a status that is ended early would leave it behind, and every later run would stop at it.
+  const raw = git(['status', '--porcelain=v1', '--no-renames', '-z', '--untracked-files=all', '--', ...pathspecs, ...without], { env: { ...GIT_ENV, GIT_OPTIONAL_LOCKS: '0' } }).stdout;
   const parts = raw.split('\0');
   const list = [];
   for (let i = 0; i < parts.length; i++) {
@@ -786,7 +787,7 @@ if (findings.length) {
   stage();
   // Ask the index itself what would be committed, not the list that was handed to Git.
   const now = git(parent ? ['diff-index', '--cached', '--name-only', '--no-renames', '-z', parent] : ['ls-files', '-z'], { env: isolated }).stdout.split('\0').filter(Boolean);
-  if (now.some((f) => !files.includes(f)) || scanStaged(now, '', isolated).length) refuse('a file with a finding could not be left out; nothing committed', 1);
+  if (now.some((f) => !files.includes(f)) || scanStaged(now, '', isolated).length) refuse('the rest could not be told apart from what was left out; nothing committed', 1);
 }
 
 // The commit message: subject, the file list (short), trailers.

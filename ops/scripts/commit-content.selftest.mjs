@@ -982,18 +982,24 @@ for (const beside of [true, false]) {
   fs.unlinkSync(path.join(ws, 'content', fake));
 }
 
-// So many links, as a package manager makes them, that their names don't fit into one command line.
-{
+// Many links, some of them leading back here: Git never walks behind them. Too many for one command: nothing is committed, at once and without a lock.
+for (const count of [150, 700]) {
   const { ws, dir } = setup();
   const outside = path.join(dir, 'outside');
   put(path.join(outside, 'external-canary.md'), 'outside\n');
-  const many = path.join(ws, 'content/missions/m1/_tools/node_modules');
+  const many = path.join(ws, 'content/missions/m1/node_modules');
   fs.mkdirSync(many, { recursive: true });
-  for (let i = 0; i < 600; i++) fs.symlinkSync(outside, path.join(many, `a-package-with-a-rather-long-name-${i}`), process.platform === 'win32' ? 'junction' : 'dir');
+  for (let i = 0; i < count; i++) fs.symlinkSync([outside, ws, path.join(ws, 'content')][i % 3], path.join(many, `a-package-with-a-long-name-${i}`), process.platform === 'win32' ? 'junction' : 'dir');
   put(path.join(ws, 'content/missions/m1/fine.md'), 'fine\n');
+  const head = g(ws, 'rev-parse', 'HEAD');
+  const start = Date.now();
   const r = run(ws, ['--machine', '--push']);
-  check('link out: 600 links are left out too, and the rest is committed', r.status === 2 && filesIn(ws).join() === 'content/missions/m1/fine.md' && /and 580 more/.test(r.out)
-    && !r.out.includes('external-canary') && stop(ws)?.why === 'link', r.out);
+  const fits = count === 150;
+  check(`link out: ${count} links: ${fits ? 'the rest is committed' : 'nothing is committed, and one is named'}`, r.status === 2 && stop(ws)?.why === 'link' && !r.out.includes('external-canary')
+    && /node_modules\/a-package/.test(r.out) && (fits ? filesIn(ws).join() === 'content/missions/m1/fine.md' && /and 130 more/.test(r.out) : g(ws, 'rev-parse', 'HEAD') === head && /and 699 more, too many/.test(r.out)), r.out);
+  check(`link out: ${count} links: it ends soon and leaves no lock`, Date.now() - start < 14000 && !fs.existsSync(path.join(ws, '.git/index.lock')), `${Date.now() - start} ms`);
+  const named = run(ws, ['--paths', 'content/missions/m1/fine.md']);
+  check(`link out: ${count} links: named paths go on`, named.status === 0, named.out);
 }
 
 // 15. A push that was stopped on purpose is remembered for the dashboard until the next good one.
