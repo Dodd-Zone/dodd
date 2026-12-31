@@ -278,7 +278,7 @@ as soon as it is on `main`: it needs no files.
 | A build failed while a Mac's job still waits | That run can't publish any more. **Cancel workflow**, and when it has ended **Re-run failed jobs** |
 | If the run is older than 7 days, its files are gone | Actions > release-artifacts > **Run workflow**, "Use workflow from" the tag, `publish`. It builds all again |
 | No Mac comes at all | Actions > release-artifacts > **Run workflow**, "Use workflow from" the tag, `publish without Mac`. The release then has no files for Macs, and that can't be undone. Its text says so |
-| The run to repeat, or to wait for, was started `publish without Mac`, or GitHub does not tell how it was started | It can publish a release without files for Macs, and that can't be undone. To publish with them, don't repeat it (end it with **Cancel workflow** if it still goes) and start a new run with `publish` |
+| The run to repeat, or to wait for, was started `publish without Mac`, or GitHub does not tell how it was started | It can publish a release without files for Macs, and that can't be undone. To publish with them, don't repeat it. If it still goes, end it first with **Cancel workflow**: it can publish before any other run, which then changes nothing. When it has ended, start a new run with `publish` |
 | A newer run was cancelled while another still goes | Don't repeat the cancelled one; go on with the one that goes |
 | A run is just ending with a red job | Give it a moment to end, then run `--finish` again: it says what can be repeated |
 | The code or the scripts failed | Delete the draft and release the next patch. The tag stays |

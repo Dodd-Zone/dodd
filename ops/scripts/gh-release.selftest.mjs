@@ -280,6 +280,19 @@ check('... and at the time limit it is said to be ending, with nothing to cancel
 x = scene([going], { 7: [TAG_JOB, ...BUILDS, ...MACS('failure'), job('sums', 'skipped'), job('publish', 'skipped')] });
 check('... also when only the Macs are red: no start without them yet', x.r.state === 'ending' && !x.text.includes('workflow run'), x.text);
 
+// A run without the Macs publishes before one that waits for them: it is ended first.
+const before = (text, a, b) => text.includes(a) && text.includes(b) && text.indexOf(a) < text.indexOf(b);
+const bare8 = { ...older, databaseId: 8, event: 'workflow_dispatch', url: 'https://ci.example/8' };
+x = scene([newer({ status: 'in_progress', conclusion: '' }), older], { 7: waitingJobs, 9: bareGoing });
+check('without the Mac and still going: it is ended before a new run is started', before(x.text, 'FIRST', 'gh run cancel 9') && before(x.text, 'gh run cancel 9', 'what=publish"') && x.text.includes('start a new run when those have ended'), x.text);
+check('... and the wait says how to stop it', x.said.includes('cancel that run there'), x.said);
+x = scene([newer({ status: 'queued', conclusion: '' }), bare8], { 8: bareGoing, 9: waitingJobs });
+check('waiting for the run with Macs: the one without is ended first', before(x.text, 'gh run cancel 8 --repo o/r\n', 'by itself') && /CAREFUL/.test(lineWith(x.text, 'by itself')), x.text);
+x = scene([newer({ conclusion: 'failure' }), bare8], { 8: bareGoing, 9: [TAG_JOB, ...BUILDS, ...MACS('failure')] });
+check('repeating the run with Macs: the one without is ended first', before(x.text, 'gh run cancel 8 --repo o/r\n', 'rerun 9') && /CAREFUL/.test(lineWith(x.text, 'rerun 9')), x.text);
+x = scene([older], { 7: waitingJobs });
+check('only runs with Macs: nothing to end first', !x.text.includes('FIRST') && !x.text.includes('CAREFUL'), x.text);
+
 t = stand({ state: 'failed', run: red, jobs: [{ name: 'publish', state: 'failure' }] });
 check('what stands: the 7 days are an "if"', t.includes('- if the run is older than 7 days, its files are gone') && !PERMANENT.test(t), t);
 

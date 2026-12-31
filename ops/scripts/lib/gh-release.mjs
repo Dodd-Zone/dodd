@@ -172,8 +172,8 @@ export function waitForRelease({ repo, version, env = process.env, timeoutMs = 6
   // Said while it waits, too: a run without the Macs may publish before the time is up.
   const macsNote = ({ run: r }) => ({
     with: '',
-    without: `\n  CAREFUL: ${r.url} was started without the Mac: it publishes a release without files for Macs, and that can't be undone`,
-    unknown: `\n  CAREFUL: GitHub does not tell (yet) whether ${r.url} was started without the Mac. If it was, the release has no files for Macs, and that can't be undone`,
+    without: `\n  CAREFUL: ${r.url} was started without the Mac: it can publish a release without files for Macs, and that can't be undone. To stop it, cancel that run there`,
+    unknown: `\n  CAREFUL: GitHub does not tell (yet) whether ${r.url} was started without the Mac. If it was, the release has no files for Macs, and that can't be undone. To stop it, cancel that run there`,
   })[r.macs];
   for (;;) {
     const listed = ask(['run', 'list', '--repo', repo, '--workflow', RELEASE_WORKFLOW_FILE, '--branch', tag, '--json', 'databaseId,status,conclusion,event,headBranch,url']);
@@ -237,7 +237,10 @@ export function releaseStandLines({ result, repo, version, commit, resume, gh = 
     without: `. CAREFUL: that run was started without the Mac: ${final}`,
     unknown: `. CAREFUL: GitHub does not tell whether that run was started without the Mac. If it was, ${final}`,
   })[macsOf(r)];
-  const withMacs = `  - to publish with the files for Macs for certain, start a new run: ${byHand('publish')}`;
+  // A run that still goes and may publish without the Macs can be first: a new or a waiting run then changes nothing.
+  const early = [...(state === 'timeout' ? [run] : []), ...others].filter(warning);
+  const first = early.length ? '. CAREFUL: end the runs named above first, or one of them can publish before this one' : '';
+  const withMacs = `  - to publish with the files for Macs for certain, start a new run${early.length ? ' when those have ended' : ''}: ${byHand('publish')}`;
   // A run that was cancelled was ended on purpose, or by GitHub: it is not offered again beside one that goes.
   const again = red && red.run.conclusion !== 'cancelled' ? red : null;
   const isMac = (j) => /^mac\b/.test(j.name);
@@ -268,19 +271,23 @@ export function releaseStandLines({ result, repo, version, commit, resume, gh = 
   if (state === 'norun') lines.push(`  - no run of ${RELEASE_WORKFLOW_FILE} for the tag`);
   if (state === 'error') lines.push(`  - the build: not known, gh did not answer (${result.error})`);
   lines.push('How to go on:');
+  if (early.length) {
+    lines.push('  - FIRST, to keep the files for Macs: end every run that still goes and may publish without them. What it publishes stays for good:');
+    lines.push(...early.map((r) => `      ${gh} run cancel ${r.databaseId} ${on}`));
+  }
   if (again) {
-    lines.push(`  - repeat the red jobs of the newer run: ${gh} run rerun ${again.run.databaseId} --failed ${on}${warning(again.run)}`);
+    lines.push(`  - repeat the red jobs of the newer run: ${gh} run rerun ${again.run.databaseId} --failed ${on}${warning(again.run) || first}`);
     // Once, and after the line that ends a run without them: that one could publish first.
     if (warning(again.run) && (state === 'ending' || !warning(run))) lines.push(withMacs);
   }
   if (state === 'timeout') {
-    lines.push(`  - ${again ? 'or wait: the run that still goes' : red ? 'wait: the run that still goes' : 'wait: the run'} publishes the release by itself when all of its jobs have passed${warning(run)}`);
-    if (warning(run)) lines.push(`    To keep it from publishing, end it: ${gh} run cancel ${run.databaseId} ${on}`, withMacs);
+    lines.push(`  - ${again ? 'or wait: the run that still goes' : red ? 'wait: the run that still goes' : 'wait: the run'} publishes the release by itself when all of its jobs have passed${warning(run) || first}`);
+    if (warning(run)) lines.push(withMacs);
   }
   if (state === 'ending') lines.push('  - give it a moment to end: the next look says what can be repeated');
   if (state === 'stuck') {
     lines.push(`  - end the run, because only the jobs of an ended run can be repeated: ${gh} run cancel ${run.databaseId} ${on}`);
-    lines.push(`    When it has ended, repeat them: ${gh} run rerun ${run.databaseId} --failed ${on}${warning(run)}`);
+    lines.push(`    When it has ended, repeat them: ${gh} run rerun ${run.databaseId} --failed ${on}${warning(run) || first}`);
     if (warning(run)) lines.push(withMacs);
     if (!macOnly) lines.push(`  - the code is at fault: end the run, delete the draft (${gh} release delete ${tag} ${on}) and release the next patch: this version can't be repaired, since tags never move`);
   }
