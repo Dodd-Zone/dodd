@@ -168,7 +168,11 @@ export function watchFolder(dir: string, onChange: (type: string, file: string |
     const isFolder = now?.isDirectory() ?? false;
     if (type === "rename" || isFolder) {
       forget(file); // a watcher stays with the folder it began with, so the one that is here now gets a new one
-      if (now) add(file, now, false);
+      try {
+        if (now) add(file, now, false);
+      } catch (err) {
+        return failed(err as Error); // the watched folder itself
+      }
     }
     tell(isFolder ? "rename" : type, file);
   }

@@ -6,6 +6,7 @@
 // Nothing here catches an uncaught error: one ends the test.
 // Run: node --import tsx scripts/watch-folder.selftest.ts
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -164,6 +165,27 @@ test("they are counted too where the folder they are in was watched anew first",
 
 test("a change that several watchers tell of counts once", linux, async () => {
   assert.deepEqual(await storm(({ put }) => { for (let i = 0; i < most / 8; i++) put(`a/n${i}.md`); }, 5), { lost: 0, whole: true, after: true, later: true });
+});
+
+test("the watched folder itself can't be watched any more: that is said, not thrown where nobody can catch it", () => {
+  const root = path.join(base, String(n += 1)), watch = fs.watch, platform = Object.getOwnPropertyDescriptor(process, "platform")!, problems: string[] = [];
+  let hear: ((type: string, name: string | null) => void) | undefined;
+  fs.mkdirSync(root);
+  Object.defineProperty(process, "platform", { ...platform, value: "linux" }); // the way that watches each folder
+  fs.watch = ((_dir: string, _options: object, listener: typeof hear) => {
+    if (hear) throw Object.assign(new Error("no more watchers"), { code: "ENOSPC" });
+    hear = listener;
+    return Object.assign(new EventEmitter(), { close() {} });
+  }) as unknown as typeof fs.watch;
+  try {
+    const watcher = watchFolder(root, () => {}, (err) => problems.push(err.message));
+    hear!("rename", null); // a change of the folder itself
+    assert.deepEqual([watcher.complete(), problems], [false, ["no more watchers"]]);
+    watcher.close();
+  } finally {
+    fs.watch = watch;
+    Object.defineProperty(process, "platform", platform);
+  }
 });
 
 test("nothing is told after it is closed, and a folder that isn't there can't be watched", () => watched(async ({ put, watcher }) => {

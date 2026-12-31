@@ -93,6 +93,12 @@ try {
   }
   check('a configuration without moduleRoots, or with an empty one, has none', [rootsIn('jobs: {}\n'), rootsIn('moduleRoots: []\n'), rootsIn('moduleRoots:\njobs: {}\n'), rootsIn('# moduleRoots: [x]\n')].every((r) => r?.length === 0));
   for (const text of ['moduleRoots: &roots [one/modules]\n', '{ moduleRoots: [one/modules] }\n', 'moduleRoots:\n  - |\n    one/modules\n', 'moduleRoots: one/modules\n']) check(`the simple reader says that it can't: ${JSON.stringify(text)}`, rootsIn(text) === null, rootsIn(text));
+  {
+    const quotes = "''".repeat(28), began = performance.now();
+    const read = [rootsIn(`moduleRoots: ['${quotes}\n`), rootsIn(`moduleRoots: ['a${quotes}b', 'it''s']\n`)];
+    const took = performance.now() - began;
+    check('many quotes in a row are read at once, closed or not', took < 500 && JSON.stringify(read) === JSON.stringify([null, [`a${"'".repeat(28)}b`, "it's"]]), `${Math.round(took)} ms, ${JSON.stringify(read)}`);
+  }
   write('forms/dodd.config.yaml', 'moduleRoots: &roots [one/modules]\n');
   check('before an install an unknown form is a reason', /can't be understood before the packages are installed/.test(moduleSources(at('forms'), null, { reader: null }).unsure.join()) && moduleSources(at('forms'), null).unsure.length === 0);
 
