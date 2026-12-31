@@ -160,7 +160,10 @@ node ops/scripts/commit-content.mjs --machine --push --dry-run                  
 
 - It commits only the paths you name, or with `--machine` all of `content/` and `profiles/`. What another session staged stays staged.
   `--machine` leaves files changed in the last 10 minutes (`--quiet-minutes`), and new ones in `_parts/`, `_tools/` or named `*.tmp`.
-- It scans for keys first and commits nothing if it finds one. It does not look for mail addresses or names: check before you publish a workspace.
+- It scans for keys first and commits nothing if it finds one. `--machine` leaves out only the file with the key, or a link to another place, and
+  commits the rest. It then still ends with an error that names the file, and pushes nothing until that is repaired.
+  A link in place of `content` or `profiles` itself, or hundreds of links, still stop the whole run.
+- It does not look for mail addresses or names: check before you publish a workspace.
 - It pushes only with `--push`, only its own commits that pass the same scan, and never with force. If the remote moved, it rebases once, and only
   in a clean folder. Else it says what blocks it.
 - `.dodd/commit-content.jsonl` lists what it committed and pushed.

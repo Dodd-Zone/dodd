@@ -36,7 +36,11 @@
 //   scanner (lib/leak-rules.mjs: tokens and private keys). The workspace is private,
 //   so emails, Slack ids, user paths and the org denylist are expected there and not
 //   checked. On a finding nothing is committed, this run's staging is undone, and
-//   only file names and rule names are printed.
+//   only file names and rule names are printed. --machine leaves out just the files with a
+//   finding and commits the rest, so one file cannot hold up all others. It still fails
+//   and pushes nothing.
+// - A symbolic link or junction is never followed. --paths refuses it; --machine leaves out
+//   the link and all below it, commits the rest and fails in the same way.
 // - Record pending commits durably before pushing. Scheduled runs may adopt
 //   existing commits after checking their paths and scanning their blobs.
 // - A divergent remote is rebased once only with a clean index and worktree,
@@ -51,8 +55,9 @@
 //   only notes the time, without a `why`; one 3 hours later or more, with no good push between, gives the reason.
 //
 // Exit: 0 local success (including nothing to commit or a deferred push),
-// 1 secret findings, 2 local refusal or usage, 3 Git/ledger failure, a moved HEAD, a
+// 1 secret findings, 2 local refusal or usage, or a link, 3 Git/ledger failure, a moved HEAD, a
 // commit whose index update failed, or a blocked publication preview, 4 lock not acquired in time.
+// With --machine, 1 and 2 can come after a commit of all the rest: the output says so.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -164,11 +169,11 @@ if (!same(top.stdout.trim(), WS)) refuse(`DODD_HOME is inside a checkout, not it
 // Not in the ledger: every version of this script refuses to publish over a row that it does not know.
 const STOP = path.join(stateDirOf(WS), 'cache', 'content-push-stop.json');
 const STOP_NAMES = 20;
+/** A name can hold a key too. Such a one is only counted. */
+const plain = (name) => name.length <= 300 && !/\p{C}/u.test(name) && !scanText(name, SECRET_RULES).length;
 /** `why` is a word that apps/control-plane/lib/content-push.ts has a sentence for. `selection`: what this run was asked to push. */
 function stopped(why, files = [], selection = roots) {
   if (!PUSH || DRY) return;
-  // A name can hold a key too. Such a one is only counted.
-  const plain = (name) => name.length <= 300 && !/\p{C}/u.test(name) && !scanText(name, SECRET_RULES).length;
   const all = [...new Set(files)], names = all.filter(plain).slice(0, STOP_NAMES);
   const record = { at: new Date().toISOString(), why, files: names, more: all.length - names.length, selection: selection.every(plain) ? selection : ['content', 'profiles'] };
   try { writeFileAtomic(STOP, JSON.stringify(record) + '\n'); } catch { /* the notice is lost, not the refusal */ }
@@ -236,20 +241,28 @@ if (MACHINE) {
   roots.push(...MACHINE_PATHS.map(g => g.slice(0, -3)));
 }
 
+// A job for the whole workspace works around what it can't commit; named paths are committed all or not at all.
+const LEAVES_OUT = MACHINE && !explicit.length;
+/** Links that this run leaves out. Filled before Git lists anything: one that appears later is still refused. */
+let links = [];
+const linkName = (abs) => {
+  const name = path.relative(WS, abs).split(path.sep).join('/');
+  return plain(name) ? name : '(a name that is not shown)';
+};
+const linked = (abs, more = '') => {
+  stopped('link');
+  refuse(`refusing a symbolic link or junction in the selection: ${linkName(abs)}${more}`);
+};
 // Git for Windows can descend into a junction during status itself. Walk
 // components first, then directories, without opening any linked target.
-const linked = () => {
-  stopped('link');
-  refuse('refusing a symbolic link or junction in the selection');
-};
-function checkSelection(rel) {
+function checkSelection(rel, collect = false) {
   let dir = WS;
   // Git reports '/' on every platform; a lone path.sep split would skip the folders in between.
   for (const part of rel.split(path.sep === '\\' ? /[\\/]/ : '/')) {
     dir = path.join(dir, part);
     const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
     if (!stat) return; // Git still needs to see deletions.
-    if (stat.isSymbolicLink()) linked();
+    if (stat.isSymbolicLink()) linked(dir);
     if (!stat.isDirectory()) return stat;
   }
   const pending = [dir];
@@ -257,8 +270,11 @@ function checkSelection(rel) {
     const parent = pending.pop();
     for (const entry of fs.readdirSync(parent, { withFileTypes: true })) {
       if (parent === WS && entry.name === '.git') continue;
-      if (entry.isSymbolicLink()) linked();
-      if (entry.isDirectory()) pending.push(path.join(parent, entry.name));
+      const abs = path.join(parent, entry.name);
+      if (entry.isSymbolicLink()) {
+        if (collect) links.push(abs);
+        else if (!links.includes(abs)) linked(abs);
+      } else if (entry.isDirectory()) pending.push(abs);
     }
   }
 }
@@ -302,8 +318,13 @@ function waitReason(c, now) {
 let skipped = { scratch: [], recent: [] };
 /** [{ x, y, file }] from `git status --porcelain -z` (untracked files listed one by one). */
 function changed() {
-  for (const root of roots) checkSelection(root);
-  const raw = git(['status', '--porcelain=v1', '--no-renames', '-z', '--untracked-files=all', '--', ...pathspecs]).stdout;
+  links = [];
+  for (const root of roots) checkSelection(root, LEAVES_OUT);
+  const without = links.map((abs) => `:(exclude,literal)${path.relative(WS, abs).split(path.sep).join('/')}`);
+  // Git must not walk behind a link: it could lead back here, or to very many files. Windows takes 32,767 characters in one command.
+  if (without.join(' ').length > 24000) linked(links[0], ` and ${links.length - 1} more, too many to leave out`);
+  // Without the optional lock: a status that is ended early would leave it behind, and every later run would stop at it.
+  const raw = git(['status', '--porcelain=v1', '--no-renames', '-z', '--untracked-files=all', '--', ...pathspecs, ...without], { env: { ...GIT_ENV, GIT_OPTIONAL_LOCKS: '0' } }).stdout;
   const parts = raw.split('\0');
   const list = [];
   for (let i = 0; i < parts.length; i++) {
@@ -311,7 +332,10 @@ function changed() {
     if (e.length < 4) continue;
     const x = e[0];
     const y = e[1];
-    list.push({ x, y, file: e.slice(3) });
+    const file = e.slice(3);
+    // Also what Git calls deleted because a link stands where its folder was.
+    if (under(links, file)) continue;
+    list.push({ x, y, file });
   }
   // Held files skip validate() (a vanished one is fine), so refuse a newline in any name here, as before.
   if (list.some((c) => c.file.includes('\n'))) refuse('Git reported a path outside the selection or with a newline');
@@ -337,6 +361,16 @@ function reportSkipped(verbose) {
       console.log(`  waits  ${f}`);
     }
   }
+}
+
+/** Says which links were left out. The caller ends the run with an error. */
+function reportLinks() {
+  if (!links.length) return;
+  stopped('link');
+  console.error(`[commit-content] left out ${links.length} symbolic link(s) or junction(s), with all below:`);
+  for (const abs of links.slice(0, 20)) console.error(`  ${linkName(abs)}`);
+  if (links.length > 20) console.error(`  ... and ${links.length - 20} more`);
+  console.error('[commit-content] put the files themselves there or remove the link, then run again.');
 }
 
 // ---------- sleeping without a busy loop ----------
@@ -644,12 +678,14 @@ function publish() {
 if (DRY) {
   const list = changed();
   reportSkipped(true);
+  reportLinks();
   if (!list.length) {
     out('nothing to commit under the given paths');
   } else {
     out(`dry run: would commit ${list.length} file(s) to main:`);
     for (const c of list) console.log(`  ${c.x === '?' ? 'new' : c.y === 'D' || c.x === 'D' ? 'deleted' : 'changed'}  ${c.file}`);
   }
+  if (links.length) process.exit(2);
   process.exit(PUSH ? previewPublication() : 0);
 }
 
@@ -664,12 +700,14 @@ records(); // Fail closed before changing files/index if existing history is dam
 
 const list = changed();
 reportSkipped(false);
+reportLinks();
 if (!list.length) {
   out('nothing to commit under the given paths');
+  if (links.length) process.exit(2);
   if (PUSH) publish();
   process.exit(0);
 }
-const files = list.map((c) => c.file);
+let files = list.map((c) => c.file);
 // Do not turn another writer's partial staging into a full-file commit (or
 // destroy its staged version when a scan/commit fails). Unrelated staged paths
 // remain supported because the private index starts from HEAD.
@@ -678,7 +716,7 @@ if (staged.length) {
   stopped('staged', staged);
   refuse('selected paths already have staged changes; preserve/reconcile that staging before retrying');
 }
-const nulList = files.join('\0') + '\0';
+let nulList = files.join('\0') + '\0';
 
 const deleted = new Set(list.filter(isDeletion).map((c) => c.file));
 const index = path.resolve(WS, git(['rev-parse', '--git-path', 'index']).stdout.trim());
@@ -695,7 +733,7 @@ process.once('exit', cleanup);
 fs.mkdirSync(snapshot);
 // Read each file through one descriptor. A replacement before or during
 // the read must still match the checked file identity and directory chain.
-const present = files.filter(f => !deleted.has(f));
+let present = files.filter(f => !deleted.has(f));
 for (const file of present) {
   const before = checkSelection(file);
   if (!before?.isFile()) refuse('selected file disappeared or changed type');
@@ -727,14 +765,29 @@ const reserved = { ...isolated, GIT_INDEX_FILE: lock };
 if (!fs.statSync(lock).size) git(['read-tree', '--empty'], { env: reserved });
 const fileArgs = ['--pathspec-from-file=-', '--pathspec-file-nul'];
 validate(files, deleted);
-git(['add', '-f', ...fileArgs], { input: nulList, env: { ...isolated, GIT_WORK_TREE: snapshot } });
+const stage = () => git(['add', '-f', ...fileArgs], { input: nulList, env: { ...isolated, GIT_WORK_TREE: snapshot } });
+stage();
 const findings = scanStaged(present, '', isolated);
 if (findings.length) {
-  console.error(`[commit-content] secret scan: ${findings.length} finding(s); nothing committed, this run's staging undone:`);
+  const found = new Set(findings.map((f) => f.file));
+  const rest = files.filter((f) => !found.has(f));
+  const goesOn = LEAVES_OUT && rest.length > 0;
+  console.error(`[commit-content] secret scan: ${findings.length} finding(s); ${goesOn ? `${found.size} file(s) left out of this commit` : "nothing committed, this run's staging undone"}:`);
   for (const f of findings) console.error(`  ${f.file}  ${f.rule}`);
-  stopped('key', findings.map((f) => f.file));
+  stopped('key', [...found]);
   console.error('[commit-content] remove the secret from the file (or move the file out of the paths) and run again.');
-  process.exit(1);
+  if (!goesOn) process.exit(1);
+  // Start the private index again from HEAD: what was left out keeps its committed version there and in the workspace index.
+  files = rest;
+  nulList = files.join('\0') + '\0';
+  present = files.filter((f) => !deleted.has(f));
+  // Out of the snapshot too: a deleted path can be a folder now, and Git would add all that is in it.
+  for (const f of found) fs.rmSync(path.join(snapshot, f), { force: true });
+  git(['read-tree', parent || '--empty'], { env: isolated });
+  stage();
+  // Ask the index itself what would be committed, not the list that was handed to Git.
+  const now = git(parent ? ['diff-index', '--cached', '--name-only', '--no-renames', '-z', parent] : ['ls-files', '-z'], { env: isolated }).stdout.split('\0').filter(Boolean);
+  if (now.some((f) => !files.includes(f)) || scanStaged(now, '', isolated).length) refuse('the rest could not be told apart from what was left out; nothing committed', 1);
 }
 
 // The commit message: subject, the file list (short), trailers.
@@ -794,5 +847,9 @@ if (indexError) {
     (reset.status === 0 ? 'The index was reset to the new commit for those files.' : `Run this in the workspace to finish: ${cmd}`), 3);
 }
 if (ledgerError) refuse(`${sha.slice(0, 8)} is committed, but the ledger row could not be written (${ledgerError.message}); nothing published`, 3);
+if (findings.length || links.length) {
+  out(`${sha.slice(0, 8)} is on local main${PUSH ? '; nothing published' : ''}: this run left something out, see above`);
+  process.exit(findings.length ? 1 : 2);
+}
 if (!PUSH) out(`publication skipped; ${sha.slice(0, 8)} is on local main`);
 else publish();
