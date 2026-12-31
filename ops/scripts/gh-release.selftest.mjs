@@ -163,6 +163,9 @@ w = wait([{ runs: [{ ...red, databaseId: 9, event: 'workflow_dispatch' }, going]
 check('wait: a newer run that ended red is named beside the one that waits', w.state === 'timeout' && w.run.databaseId === going.databaseId && w.red?.run.databaseId === 9, w);
 w = wait([{ runs: [{ ...RUN, headBranch: 'main', event: 'workflow_dispatch' }] }]);
 check('wait: a dry run on a branch is no run of the tag; without one it ends after 5 minutes, not 60', w.state === 'norun' && w.looks <= 17, w);
+const long = Array.from({ length: 16 }, () => ({ runs: [going] })); // more than the 5 minutes that a run has to start
+check('wait: the same after a run of more than 5 minutes: it did start', wait([...long, { runs: [RUN] }, { runs: [RUN], release: isOut() }]).state === 'published');
+check('wait: ... and one that published nothing is still found', wait([...long, { runs: [RUN] }]).state === 'failed');
 check('wait: no draft and no release', wait([{ release: null }]).state === 'nodraft');
 check('wait: a new draft that GitHub shows only a moment later is no missing one', wait([{ release: null }, { release: null }, { runs: [going] }, { runs: [RUN], release: isOut() }]).state === 'published');
 check('wait: public without files (an older release.mjs)', wait([{ release: isOut([]) }]).state === 'bare');

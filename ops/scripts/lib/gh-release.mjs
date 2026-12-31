@@ -209,7 +209,7 @@ export function waitForRelease({ repo, version, env = process.env, timeoutMs = 6
           return { ...base, state, run: seen, jobs, red, others };
         }
       }
-      if (!going && waited >= Math.min(startMs, timeoutMs)) return { ...base, state: 'norun' };
+      if (!runs.length && waited >= Math.min(startMs, timeoutMs)) return { ...base, state: 'norun' };
       const line = lookAgain ? said : going ? `  ${RELEASE_WORKFLOW_FILE} builds and tests the files (${going.url}); waiting...${live.map(macsNote).join('')}` : `  waiting for ${RELEASE_WORKFLOW_FILE} to start on ${tag}...`;
       if (line !== said) log(line);
       said = line;
