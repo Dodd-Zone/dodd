@@ -240,7 +240,7 @@ export function releaseStandLines({ result, repo, version, commit, resume, gh = 
   // A run that still goes and may publish without the Macs can be first: a new or a waiting run then changes nothing.
   const early = [...(state === 'timeout' ? [run] : []), ...others].filter(warning);
   const first = early.length ? '. CAREFUL: end the runs named above first, or one of them can publish before this one' : '';
-  const withMacs = `  - to publish with the files for Macs for certain, start a new run${early.length ? ' when those have ended' : ''}: ${byHand('publish')}`;
+  const withMacs = `  - to publish with the files for Macs for certain, start a new run${early.length ? ' when those have ended' : state === 'stuck' ? ' when that one has ended' : ''}: ${byHand('publish')}`;
   // A run that was cancelled was ended on purpose, or by GitHub: it is not offered again beside one that goes.
   const again = red && red.run.conclusion !== 'cancelled' ? red : null;
   const isMac = (j) => /^mac\b/.test(j.name);
@@ -267,7 +267,7 @@ export function releaseStandLines({ result, repo, version, commit, resume, gh = 
   if (state === 'timeout' || state === 'stuck') lines.push(`  - the run ${run.url} still goes${state === 'stuck' ? ", but it can't publish any more" : ''}${jobText ? `: ${jobText}` : ''}`);
   if (state === 'ending') lines.push(`  - the run ${run.url} still goes, but it is ending and can't publish any more${jobText ? `: ${jobText}` : ''}`);
   if (red) lines.push(`  - the newer run ${red.run.url} ${again ? 'ended red' : 'was cancelled, so it is not offered again'}${red.jobs.length ? `: ${textOf(red.jobs)}` : ''}`);
-  for (const other of others) if (warning(other)) lines.push(`  - the run ${other.url} still goes too${warning(other)}. To end it: ${gh} run cancel ${other.databaseId} ${on}`);
+  for (const other of others) if (warning(other)) lines.push(`  - the run ${other.url} still goes too${warning(other)}`);
   if (state === 'norun') lines.push(`  - no run of ${RELEASE_WORKFLOW_FILE} for the tag`);
   if (state === 'error') lines.push(`  - the build: not known, gh did not answer (${result.error})`);
   lines.push('How to go on:');
@@ -275,29 +275,38 @@ export function releaseStandLines({ result, repo, version, commit, resume, gh = 
     lines.push('  - FIRST, to keep the files for Macs: end every run that still goes and may publish without them. What it publishes stays for good:');
     lines.push(...early.map((r) => `      ${gh} run cancel ${r.databaseId} ${on}`));
   }
+  // Whoever does the first thing that stands here keeps the files for Macs: what may publish without them comes last.
+  const last = [];
+  const onlyIf = '  - or, without files for Macs:';
   if (again) {
-    lines.push(`  - repeat the red jobs of the newer run: ${gh} run rerun ${again.run.databaseId} --failed ${on}${warning(again.run) || first}`);
-    // Once, and after the line that ends a run without them: that one could publish first.
-    if (warning(again.run) && (state === 'ending' || !warning(run))) lines.push(withMacs);
+    const repeat = `repeat the red jobs of the newer run: ${gh} run rerun ${again.run.databaseId} --failed ${on}`;
+    if (warning(again.run)) last.push(`${onlyIf} ${repeat}${warning(again.run)}`);
+    else lines.push(`  - ${repeat}${first}`);
   }
   if (state === 'timeout') {
-    lines.push(`  - ${again ? 'or wait: the run that still goes' : red ? 'wait: the run that still goes' : 'wait: the run'} publishes the release by itself when all of its jobs have passed${warning(run) || first}`);
-    if (warning(run)) lines.push(withMacs);
+    const waits = `${red ? 'the run that still goes' : 'the run'} publishes the release by itself when all of its jobs have passed`;
+    if (warning(run)) last.push(`${onlyIf} end nothing and wait: ${waits}${warning(run)}`);
+    else lines.push(`  - ${again && !warning(again.run) ? 'or wait' : 'wait'}: ${waits}${first}`);
   }
   if (state === 'ending') lines.push('  - give it a moment to end: the next look says what can be repeated');
   if (state === 'stuck') {
     lines.push(`  - end the run, because only the jobs of an ended run can be repeated: ${gh} run cancel ${run.databaseId} ${on}`);
-    lines.push(`    When it has ended, repeat them: ${gh} run rerun ${run.databaseId} --failed ${on}${warning(run) || first}`);
     if (warning(run)) lines.push(withMacs);
+    if (warning(run)) last.push(`${onlyIf} when it has ended, repeat them: ${gh} run rerun ${run.databaseId} --failed ${on}${warning(run)}`);
+    else lines.push(`    When it has ended, repeat them: ${gh} run rerun ${run.databaseId} --failed ${on}${first}`);
     if (!macOnly) lines.push(`  - the code is at fault: end the run, delete the draft (${gh} release delete ${tag} ${on}) and release the next patch: this version can't be repaired, since tags never move`);
   }
   if (state === 'failed' && run.conclusion !== 'success') {
-    lines.push(`  - ${lastOnly ? 'the files are built, only the last step stopped' : 'the runner or the network was at fault'}: repeat the red jobs: ${gh} run rerun ${run.databaseId} --failed ${on}${warning(run)}`);
+    const repeat = `${lastOnly ? 'the files are built, only the last step stopped' : 'the runner or the network was at fault'}: repeat the red jobs: ${gh} run rerun ${run.databaseId} --failed ${on}`;
     if (warning(run)) lines.push(withMacs);
-    lines.push(`  - if the run is older than 7 days, its files are gone: build all again: ${byHand('publish')}`);
+    if (warning(run)) last.push(`${onlyIf} ${repeat}${warning(run)}`);
+    else lines.push(`  - ${repeat}`);
+    if (!warning(run)) lines.push(`  - if the run is older than 7 days, its files are gone: build all again: ${byHand('publish')}`);
     if (!macOnly && !lastOnly) lines.push(`  - the code is at fault: this version can't be repaired, since tags never move. Delete the draft (${gh} release delete ${tag} ${on}) and release the next patch`);
   } else if (state === 'norun' || state === 'failed') lines.push(`  - start the build by hand: ${byHand('publish')}`);
-  if (macOnly && !again && state !== 'ending') lines.push(`  - without the Mac: ${byHand('publish without Mac')}  (${final}; its text says so)`);
+  if (last.length && !lines.includes(withMacs)) lines.push(withMacs);
+  lines.push(...last);
+  if (macOnly && !again && !early.length && state !== 'ending') lines.push(`  - without the Mac: ${byHand('publish without Mac')}  (${final}; its text says so)`);
   lines.push(`  Then run this again; it goes on from here: ${resume}`);
   return lines;
 }

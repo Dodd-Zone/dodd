@@ -293,6 +293,17 @@ x = scene([newer({ status: 'queued', conclusion: '' }), bare8], { 8: bareGoing, 
 check('waiting for the run with Macs: the one without is ended first', before(x.text, 'gh run cancel 8 --repo o/r\n', 'by itself') && /CAREFUL/.test(lineWith(x.text, 'by itself')), x.text);
 x = scene([newer({ conclusion: 'failure' }), bare8], { 8: bareGoing, 9: [TAG_JOB, ...BUILDS, ...MACS('failure')] });
 check('repeating the run with Macs: the one without is ended first', before(x.text, 'gh run cancel 8 --repo o/r\n', 'rerun 9') && /CAREFUL/.test(lineWith(x.text, 'rerun 9')), x.text);
+// What a reader does who takes the first thing that stands there.
+x = scene([newer({ status: 'in_progress', conclusion: '' })], { 9: bareGoing });
+check('after its end nobody is told to wait for it: the new run comes first', before(x.text, 'what=publish"', 'by itself') && x.text.includes('end nothing and wait'), x.text);
+x = scene([newer({ conclusion: 'failure' }), older], { 7: waitingJobs, 9: BARE_JOBS });
+check('a red run without the Mac beside one with them: wait first, the repeat last', before(x.text, 'by itself', 'rerun 9') && before(x.text, 'what=publish"', 'rerun 9'), x.text);
+x = scene([newer({ conclusion: 'cancelled' })], { 9: BARE_JOBS });
+check('only a run without the Mac: the new run first, the repeat last', before(x.text, 'what=publish"', 'rerun 9'), x.text);
+x = scene([newer({ status: 'in_progress', conclusion: '' })], { 9: [TAG_JOB, job('build (win32-x64)', 'failure'), job('build (linux-x64)', '', 'queued'), LEFT_OUT] });
+check('a stuck run without the Mac: end it, the new run, the repeat last', before(x.text, 'gh run cancel 9', 'when that one has ended') && before(x.text, 'what=publish"', 'release delete') && before(x.text, 'what=publish"', 'rerun 9'), x.text);
+x = scene([newer({ status: 'queued', conclusion: '' }), bare8], { 8: bareGoing, 9: waitingJobs });
+check('the command that ends a run stands there once, and no second run without the Mac is offered', x.text.split('gh run cancel 8').length === 2 && !x.text.includes('what=publish without Mac'), x.text);
 x = scene([older], { 7: waitingJobs });
 check('only runs with Macs: nothing to end first', !x.text.includes('FIRST') && !x.text.includes('CAREFUL'), x.text);
 
