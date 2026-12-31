@@ -254,22 +254,24 @@ let keptNote = '';
 /** Its rollback: each checkout back at its *from* revision and installed again. Idempotent. A change made since the update
  *  looked is copied into the workspace first; what a fast-forward that stopped halfway wrote is taken back. */
 function restoreSingle(j) {
+  const note = (text) => { say(text); keptNote += ` ${text}`; };
+  const some = (files) => `${files.slice(0, 5).join(', ')}${files.length > 5 ? ` and ${files.length - 5} more` : ''}`;
   for (const f of j.from.repos) {
+    const base = path.join(stateDirOf(WS), 'updates', 'kept', j.id, f.name);
+    const up = path.dirname(base);
+    const earlier = fs.existsSync(up) ? fs.readdirSync(up).filter((n) => n === f.name || (n.startsWith(`${f.name}-`) && /^\d+$/.test(n.slice(f.name.length + 1)))) : [];
+    if (earlier.length) note(`An earlier try to go back copied files of ${f.name} to ${earlier.map((n) => path.join(up, n)).join(' and ')}.`);
     const head = execFileSync('git', ['-C', f.dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
     const to = j.to?.repos.find((t) => t.name === f.name)?.revision;
     if (head === f.revision) {
-      if (to && to !== f.revision) undoHalfway(f.dir, f.revision, to);
+      const torn = to && to !== f.revision ? undoHalfway(f.dir, f.revision, to, base) : undefined;
+      if (torn) note(`${torn.files.length} file(s) of ${f.name} held only the beginning of the new version. The update was stopped while it wrote them, or somebody shortened them since: copied to ${torn.kept}: ${some(torn.files)}.`);
       continue;
     }
-    const { files, kept } = keepChanges(f.dir, head, f.revision, path.join(stateDirOf(WS), 'updates', 'kept', j.id, f.name));
+    const { files, kept } = keepChanges(f.dir, head, f.revision, base);
     const commits = keepCommits(f.dir, head, to, j.id);
-    for (const note of [
-      files.length && `${files.length} file(s) of ${f.name} were changed since the update looked, copied to ${kept}: ${files.slice(0, 5).join(', ')}${files.length > 5 ? ` and ${files.length - 5} more` : ''}.`,
-      commits && `${f.name} was at a commit that is not of this update (${head.slice(0, 7)}): git keeps it as ${commits} in ${f.dir}.`,
-    ].filter(Boolean)) {
-      say(note);
-      keptNote += ` ${note}`;
-    }
+    if (files.length) note(`${files.length} file(s) of ${f.name} were changed since the update looked, copied to ${kept}: ${some(files)}.`);
+    if (commits) note(`${f.name} was at a commit that is not of this update (${head.slice(0, 7)}): git keeps it as ${commits} in ${f.dir}.`);
     execFileSync('git', ['-C', f.dir, 'reset', '--quiet', '--hard', f.revision]);
     say(`${f.name}: back at ${f.revision.slice(0, 7)}`);
     if (f.dir === refusedBeforeInstall) continue;
@@ -347,7 +349,7 @@ async function commitTxn(txn) {
     const back = e.rolledBack;
     fail(`${hidden(e.message)}. ${back?.state === 'abandoned' ? 'Nothing was switched; the running release is unchanged.'
       : back?.state === 'rolled-back' ? `Rolled back: the previous release set is back in place.${keptNote}`
-      : back?.state === 'rollback-incomplete' ? `Rolled back, except files changed since the migration ran: ${back.result?.conflicts?.join(', ') || back.result?.message}.`
+      : back?.state === 'rollback-incomplete' ? `Rolled back, except files changed since the migration ran: ${back.result?.conflicts?.join(', ') || back.result?.message}.${keptNote}`
         : `The rollback did not finish (${hidden(e.rollbackError?.message ?? 'unknown')}): run ${recoverCommand(WS)}`}`);
   }
 }

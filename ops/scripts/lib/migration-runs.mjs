@@ -153,6 +153,8 @@ export function revertRun(ws, runDir) {
   const conflicts = [];
   const root = real(ws);
   const at = (rel) => path.join(root, ...rel.split('/'));
+  // A new file where another one was moved away from: this run was taken back before, and that one stands here again.
+  const backBefore = (e, now) => e.op === 'create' && now !== null && record.entries.some((m) => m.op === 'move' && m.path === e.path && m.seq < e.seq && m.before.sha256 === now && !isLink(at(e.path)) && inside(m.to) && !fs.existsSync(at(m.to)) && !isLink(at(m.to)));
   // run.json is data: an entry whose path leaves the workspace is a conflict, never touched.
   const inside = (rel) => typeof rel === 'string' && !path.isAbsolute(rel) && !/^[a-zA-Z]:/.test(rel) && !rel.split(/[\\/]/).includes('..') && rel !== '';
   for (const e of [...record.entries].reverse()) {
@@ -181,7 +183,7 @@ export function revertRun(ws, runDir) {
       if (after && now === null && hashOf(dst) === after.sha256) undo = () => fs.renameSync(dst, cur);
     } else {
       const before = e.before?.sha256 ?? null;
-      if (now === before) continue; // already as before (or the change never happened)
+      if (now === before || backBefore(e, now)) continue; // already as before (or the change never happened)
       if (after !== undefined && now === (after?.sha256 ?? null)) undo = () => (e.before ? restore() : fs.rmSync(cur));
     }
     if (!undo) { conflicts.push(e.path); continue; }
