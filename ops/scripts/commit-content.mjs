@@ -224,6 +224,37 @@ if (branch !== 'main') {
   refuse(`the workspace is on "${branch || '(detached)'}", not main; commit-content only commits to main. ${has ? "Switch to it (the folder then has main's files)" : 'Make main from here'}: git -C ${quoteCommandArg(WS, { quotes: 'double' })} checkout ${has ? '' : '-b '}main`);
 }
 
+// Where the disk doesn't tell upper from lower case, a file or folder can be renamed only in case.
+let spellings = null; // in lower case -> the committed spellings of files and folders, with true for a file
+/** The spelling of a path in HEAD (`committed`) if that is the same thing on this disk, and the one to commit it under (`name`). */
+function spelling(file) {
+  if (!spellings) {
+    spellings = new Map();
+    for (const f of git(['ls-tree', '-r', '-z', '--name-only', 'HEAD'], { allowFail: true }).stdout?.split('\0') ?? []) {
+      for (let p = f; p && p !== '.'; p = path.posix.dirname(p)) {
+        const low = p.toLowerCase();
+        if (!spellings.has(low)) spellings.set(low, new Map());
+        else if (spellings.get(low).has(p)) break;
+        spellings.get(low).set(p, p === f);
+      }
+    }
+    spellings.folds = git(['config', '--type=bool', '--get', 'core.ignorecase'], { allowFail: true }).stdout?.trim() === 'true';
+  }
+  const ascii = (s) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  // Found under this spelling too, but its folder doesn't list it: another spelling of the same thing.
+  const alias = (p) => fs.lstatSync(path.join(WS, p), { throwIfNoEntry: false }) && !fs.readdirSync(path.join(WS, path.dirname(p))).includes(path.basename(p));
+  let committed = '', name = '', isFile = false;
+  for (const part of file.split('/')) {
+    const want = committed + part, all = spellings.get(want.toLowerCase());
+    const found = !all || all.has(want) ? want : [...all.keys()].find((p) => p.startsWith(committed) && alias(p)) ?? want;
+    const other = found.slice(committed.length);
+    name += (spellings.folds && ascii(other) === ascii(part) ? other : part) + '/';
+    isFile = all?.get(found) === true;
+    committed = found + '/';
+  }
+  return { committed: committed.slice(0, -1), name: name.slice(0, -1), isFile };
+}
+
 // Explicit paths stay inside the workspace; they become literal pathspecs.
 const pathspecs = [];
 const roots = [];
@@ -233,9 +264,13 @@ for (const p of explicit) {
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) refuse(`path is outside the workspace (or is the workspace itself): ${p}`);
   const posix = rel.split(path.sep).join('/');
   if (posix === '.git' || posix.startsWith('.git/')) refuse(`path is inside .git: ${p}`);
-  pathspecs.push(`:(literal)${posix}`);
-  roots.push(rel);
+  // Git lists what it has under the committed spelling only.
+  for (const name of new Set([posix, spelling(posix).committed])) {
+    pathspecs.push(`:(literal)${name}`);
+    roots.push(name.split('/').join(path.sep));
+  }
 }
+const named = roots.length;
 if (MACHINE) {
   pathspecs.push(...MACHINE_PATHS.map((g) => `:(glob)${g}`));
   roots.push(...MACHINE_PATHS.map(g => g.slice(0, -3)));
@@ -301,7 +336,7 @@ const under = (list, file) => list.some((root) => {
   const rel = path.relative(path.resolve(WS, root), path.resolve(WS, file));
   return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
 });
-const underExplicit = (file) => under(roots.slice(0, explicit.length), file);
+const underExplicit = (file) => under(roots.slice(0, named), file);
 /** Why a --machine file waits: 'scratch', 'recent', or null. A file named with --paths and a deletion never wait. */
 function waitReason(c, now) {
   if (isDeletion(c) || underExplicit(c.file)) return null;
@@ -720,32 +755,24 @@ if (staged.length) {
 }
 
 const deleted = new Set(list.filter(isDeletion).map((c) => c.file));
-/** Where the disk doesn't tell upper from lower case, a folder can be renamed only in case. Git goes on with the committed spelling
- *  for the files it has, and with the one on the disk for new ones. All go under the committed one here, or one folder would become two. */
-function committedName() {
-  const known = new Map(); // in lower case -> the committed spellings, of files and folders
-  for (const file of git(['ls-tree', '-r', '-z', '--name-only', 'HEAD'], { allowFail: true }).stdout?.split('\0') ?? []) {
-    for (let p = file; p && p !== '.'; p = path.posix.dirname(p)) {
-      const low = p.toLowerCase();
-      if (!known.has(low)) known.set(low, new Set());
-      else if (known.get(low).has(p)) break;
-      known.get(low).add(p);
-    }
+/** One item for each file of the commit. Where Git takes both spellings for one, a new file goes under the committed one, or one folder
+ *  would become two. Where it doesn't (a letter like \u00dc, or core.ignorecase off), it lists all files of a renamed folder as new, but not the
+ *  old names as deleted: those go in the same commit, as with any rename. */
+function itemsOf(list) {
+  const items = list.map((c) => ({ file: c.file, name: c.file, gone: isDeletion(c) }));
+  if (!list.some((c) => c.x === '?')) return items;
+  const old = [];
+  for (const [i, c] of list.entries()) {
+    if (c.x !== '?') continue;
+    const { committed, name, isFile } = spelling(c.file);
+    items[i].name = name;
+    if (committed !== name && isFile) old.push({ file: committed, name: committed, gone: true, renamedTo: name });
   }
-  // The same thing on the disk under two spellings: it is found under this one too, but its folder doesn't list it.
-  const alias = (p) => fs.lstatSync(path.join(WS, p), { throwIfNoEntry: false }) && !fs.readdirSync(path.join(WS, path.dirname(p))).includes(path.basename(p));
-  return (file) => {
-    let name = '';
-    for (const part of file.split('/')) {
-      const want = name + part, spellings = known.get(want.toLowerCase());
-      name = (!spellings || spellings.has(want) ? want : [...spellings].find((p) => p.startsWith(name) && alias(p)) ?? want) + '/';
-    }
-    return name.slice(0, -1);
-  };
+  const names = new Set(old.map((o) => o.name));
+  return [...items.filter((i) => !names.has(i.name)), ...old];
 }
-const nameOf = list.some((c) => c.x === '?') ? committedName() : (file) => file;
 /** `file` is the name that Git's status gave, `name` the one in the commit. The scan, the commit and the ledger go by `name`. */
-let items = list.map((c) => ({ file: c.file, name: c.x === '?' ? nameOf(c.file) : c.file, gone: isDeletion(c) }));
+let items = itemsOf(list);
 const index = path.resolve(WS, git(['rev-parse', '--git-path', 'index']).stdout.trim());
 const lock = index + '.lock';
 const scratch = fs.mkdtempSync(path.join(path.dirname(index), 'content-snapshot-'));
@@ -800,8 +827,10 @@ const base = parent || git(['mktree'], { input: '' }).stdout.trim();
 /** Stages `items` name by name (`git add` looks for patterns in folders, and misses a file whose folder is spelled another way),
  *  then asks the index itself what would be committed: [{ mode, oid, name }], mode 000000 for a deletion. */
 function stage() {
-  const names = new Set(items.map((i) => i.name));
-  git(['update-index', '--add', '--remove', '--replace', '-z', '--stdin'], { input: nul([...names]), env: { ...isolated, GIT_WORK_TREE: snapshot } });
+  const names = new Set(items.map((i) => i.name)), there = new Set(items.filter((i) => !i.gone).map((i) => i.name));
+  // A deletion is named as one. A file that is missing in the snapshot is a fault, not a deletion.
+  git(['update-index', '-z', '--index-info'], { input: nul([...names].filter((n) => !there.has(n)).map((n) => `0 ${'0'.repeat(base.length)}\t${n}`)), env: isolated });
+  git(['update-index', '--add', '--replace', '-z', '--stdin'], { input: nul([...there]), env: { ...isolated, GIT_WORK_TREE: snapshot } });
   const raw = git(['diff-index', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z', base], { env: isolated }).stdout.split('\0');
   const entries = [];
   for (let i = 0; i + 1 < raw.length; i += 2) {
@@ -828,7 +857,7 @@ let entries = stage();
 const findings = scanEntries(entries).map((f) => ({ name: f.file, file: onDisk(f.file), rule: f.rule }));
 if (findings.length) {
   const found = new Set(findings.map((f) => f.name));
-  const rest = items.filter((i) => !found.has(i.name));
+  const rest = items.filter((i) => !found.has(i.name) && !found.has(i.renamedTo)); // a file that waits keeps its old name in the commit
   const goesOn = LEAVES_OUT && rest.length > 0;
   console.error(`[commit-content] secret scan: ${findings.length} finding(s); ${goesOn ? `${found.size} file(s) left out of this commit` : "nothing committed, this run's staging undone"}:`);
   for (const f of findings) console.error(`  ${f.file}  ${f.rule}`);
@@ -837,8 +866,6 @@ if (findings.length) {
   if (!goesOn) process.exit(1);
   // Start the private index again from HEAD: what was left out keeps its committed version there and in the workspace index.
   items = rest;
-  // Out of the snapshot too: a deleted path can be a folder now, and Git would add all that is in it.
-  for (const f of found) fs.rmSync(path.join(snapshot, f), { force: true });
   git(['read-tree', parent || '--empty'], { env: isolated });
   entries = stage();
   if (scanEntries(entries).length) refuse('the rest could not be told apart from what was left out; nothing committed', 1);
@@ -854,6 +881,16 @@ if (!entries.length) {
   process.exit(0);
 }
 const committed = entries.map((e) => e.name);
+// Beside the selection, staging can still be in the way: the file whose place a folder took, or another spelling.
+{
+  const taken = new Set(committed), above = (n) => n.split('/').slice(1).map((_, i, a) => n.split('/').slice(0, a.length - i).join('/'));
+  const added = new Set(entries.filter((e) => !isGone(e)).map((e) => e.name)), folders = new Set([...added].flatMap(above));
+  const inTheWay = git(['diff', '--cached', '--name-only', '--no-renames', '-z'], { env: reserved }).stdout.split('\0').filter((n) => n && (taken.has(n) || folders.has(n) || above(n).some((p) => added.has(p))));
+  if (inTheWay.length) {
+    stopped('staged', inTheWay);
+    refuse('staged changes are in the way of the selected paths; preserve/reconcile that staging before retrying');
+  }
+}
 
 // The commit message: subject, the file list (short), trailers.
 const dirs = [...new Set(committed.map((f) => f.split('/').slice(0, 3).join('/')))];
