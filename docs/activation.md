@@ -49,7 +49,11 @@ that differs from what was approved is built again; what can't be replaced is re
 ## Checks
 
 The Worktrees pack's Stop hook asks `approvedCheck` with the commands it found: the same as approved, they run; changed, the approved ones run and the change waits; new, paused or
-damaged, nothing runs and one line says so. `wt verify` and `wt land`, typed by someone, run the working version.
+damaged, nothing runs and one line says so. `wt verify`, typed by someone, runs the working version.
+
+`wt land` of pack versions after 0.5.0 runs only the approved version, as the Stop hook does: a changed list waits and the approved one runs, and without an approved list it changes and
+pushes nothing. A repository without check commands needs no approval. `wt verify --approved`, new in the same versions, runs the approved list by hand. Up to 0.5.0, `wt land` runs
+the working version.
 
 ## Limits
 
