@@ -880,6 +880,90 @@ for (const recorded of [true, false]) {
   check('pending secret: remote unchanged and secret not echoed', g(remote, 'rev-parse', 'main') === base && !r.out.includes(fake));
 }
 
+// 14b. --machine leaves out only the file with a finding: the rest is committed, the run still fails, nothing is pushed.
+{
+  const { ws, remote } = setup();
+  const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5);
+  const first = 'content/tasks/T-0001-first.md', leaky = 'content/missions/m1/leaky.md';
+  const before = g(remote, 'rev-parse', 'main');
+  put(path.join(ws, leaky), `token: ${fake}\n`);
+  put(path.join(ws, first), `changed, token: ${fake}\n`); // committed before, and changed now
+  put(path.join(ws, 'content/missions/m1/fine.md'), 'fine\n');
+  put(path.join(ws, 'profiles/fine.yaml'), 'a: 1\n');
+  fs.rmSync(path.join(ws, 'content/missions/m1/README.md'));
+  let r = run(ws, ['--machine', '--push']);
+  const done = ['content/missions/m1/README.md', 'content/missions/m1/fine.md', 'profiles/fine.yaml'];
+  check('one out: the run fails', r.status === 1, r.out);
+  check('one out: the rest is committed, also a deletion', filesIn(ws).join() === done.join(), filesIn(ws).join() + r.out);
+  check('one out: both files are named with the rule, the value is not', r.out.includes(`${leaky}  token-github`) && r.out.includes(`${first}  token-github`) && !r.out.includes(fake.slice(4, 20)), r.out);
+  check('one out: the message of the commit names only what is in it', !/leaky|T-0001/.test(g(ws, 'log', '-1', '--format=%B')) && /3 file\(s\)/.test(r.out), r.out);
+  check('one out: a changed file keeps its committed version in the commit and the index', !g(ws, 'show', `HEAD:${first}`).includes(fake) && !g(ws, 'show', `:${first}`).includes(fake));
+  check('one out: a new file is in neither', !g(ws, 'ls-files', leaky) && !g(ws, 'ls-tree', '-r', '--name-only', 'HEAD').includes('leaky'));
+  check('one out: the files stay as they are, nothing is staged', fs.readFileSync(path.join(ws, leaky), 'utf8').includes(fake) && fs.readFileSync(path.join(ws, first), 'utf8').includes(fake) && !g(ws, 'diff', '--cached', '--name-only'));
+  check('one out: nothing is pushed, and the notice names the files', g(remote, 'rev-parse', 'main') === before && stop(ws)?.why === 'key' && stop(ws).files.sort().join() === [leaky, first].join(), JSON.stringify(stop(ws)) + r.out);
+  check('one out: the ledger has the commit as not pushed, with its own files', ledger(ws).length === 1 && ledger(ws)[0].pushed === false && [...ledger(ws)[0].paths].sort().join() === done.join());
+  check('one out: no lock is left', !fs.existsSync(path.join(ws, '.git/index.lock')) && !fs.existsSync(path.join(ws, '.dodd/locks/commit-content.lock')));
+
+  const head = g(ws, 'rev-parse', 'HEAD');
+  r = run(ws, ['--machine', '--push']);
+  check('one out: with a finding in every file nothing is committed', r.status === 1 && /nothing committed/.test(r.out) && g(ws, 'rev-parse', 'HEAD') === head && !g(ws, 'diff', '--cached', '--name-only'), r.out);
+
+  put(path.join(ws, 'content/tasks/T-0002.md'), 'fine\n');
+  for (const args of [['--paths', 'content', 'profiles'], ['--machine', '--paths', 'content']]) {
+    r = run(ws, args);
+    check(`one out: ${args.join(' ')} still commits all or nothing`, r.status === 1 && /nothing committed/.test(r.out) && g(ws, 'rev-parse', 'HEAD') === head, r.out);
+  }
+
+  // A committed file that is renamed and gets a key: the old name goes, the new one waits in the folder.
+  g(ws, 'checkout', '-q', '--', first);
+  fs.renameSync(path.join(ws, first), path.join(ws, 'content/tasks/T-0001-renamed.md'));
+  fs.appendFileSync(path.join(ws, 'content/tasks/T-0001-renamed.md'), `token: ${fake}\n`);
+  r = run(ws, ['--machine', '--no-push']);
+  check('one out: a renamed file with a key is left out under its new name', r.status === 1 && filesIn(ws).join() === [first, 'content/tasks/T-0002.md'].join()
+    && fs.existsSync(path.join(ws, 'content/tasks/T-0001-renamed.md')) && r.out.includes('T-0001-renamed.md  token-github'), filesIn(ws).join() + r.out);
+
+  for (const f of [leaky, 'content/tasks/T-0001-renamed.md']) put(path.join(ws, f), 'taken out\n');
+  r = run(ws, ['--machine', '--push']);
+  check('one out: once the key is gone, all is committed and pushed', r.status === 0 && filesIn(ws).join() === [leaky, 'content/tasks/T-0001-renamed.md'].join()
+    && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD') && !stop(ws), r.out);
+  check('one out: no pushed version ever held the key', !g(remote, 'log', '-p', 'main').includes(fake));
+}
+
+// 14c. --machine leaves out a link and all below it, and names the link, not what it leads to.
+{
+  const { ws, dir, remote } = setup();
+  const outside = path.join(dir, 'outside');
+  const before = g(remote, 'rev-parse', 'main');
+  const type = process.platform === 'win32' ? 'junction' : 'dir';
+  put(path.join(outside, 'external-canary.md'), 'outside\n');
+  put(path.join(outside, 'T-0001-first.md'), 'outside\n');
+  fs.symlinkSync(outside, path.join(ws, 'content/missions/linked'), type);
+  fs.renameSync(path.join(ws, 'content/tasks'), path.join(dir, 'tasks-moved')); // a committed folder is a link now
+  fs.symlinkSync(outside, path.join(ws, 'content/tasks'), type);
+  put(path.join(ws, 'content/missions/m1/fine.md'), 'fine\n');
+  const r = run(ws, ['--machine', '--push']);
+  check('link out: the run fails and names both links', r.status === 2 && /^ {2}content\/missions\/linked$/m.test(r.out) && /^ {2}content\/tasks$/m.test(r.out), r.out);
+  check('link out: the rest is committed', filesIn(ws).join() === 'content/missions/m1/fine.md', filesIn(ws).join() + r.out);
+  check('link out: what lies behind a link is neither named nor committed', !r.out.includes('external-canary') && !g(ws, 'ls-tree', '-r', '--name-only', 'HEAD').includes('canary'), r.out);
+  check('link out: files of a folder that became a link are not committed as deleted', g(ws, 'show', 'HEAD:content/tasks/T-0001-first.md').includes('id: T-0001') && !g(ws, 'diff', '--cached', '--name-only'));
+  check('link out: nothing is pushed', g(remote, 'rev-parse', 'main') === before && stop(ws)?.why === 'link', JSON.stringify(stop(ws)));
+  const head = g(ws, 'rev-parse', 'HEAD');
+  const again = run(ws, ['--machine', '--push']);
+  check('link out: with only links left it fails and commits nothing', again.status === 2 && g(ws, 'rev-parse', 'HEAD') === head, again.out);
+  const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5);
+  put(path.join(ws, 'content/missions/m1/leaky.md'), `token: ${fake}\n`);
+  put(path.join(ws, 'content/missions/m1/fine-2.md'), 'fine\n');
+  const both = run(ws, ['--machine', '--no-push']);
+  check('link out: together with a key both are named, the rest is committed', both.status === 1 && /leaky\.md {2}token-github/.test(both.out) && /^ {2}content\/tasks$/m.test(both.out)
+    && filesIn(ws).join() === 'content/missions/m1/fine-2.md', both.out);
+  for (const l of ['content/missions/linked', 'content/tasks']) fs.unlinkSync(path.join(ws, l));
+  check('link out: the linked folder is untouched', fs.readdirSync(outside).sort().join() === 'T-0001-first.md,external-canary.md');
+  fs.symlinkSync(outside, path.join(ws, 'content', fake), type);
+  const named = run(ws, ['--machine', '--no-push']);
+  check('link out: a link whose name holds a key is not named', named.status !== 0 && !named.out.includes(fake.slice(4, 20)) && /a name that is not shown/.test(named.out), named.out);
+  fs.unlinkSync(path.join(ws, 'content', fake));
+}
+
 // 15. A push that was stopped on purpose is remembered for the dashboard until the next good one.
 {
   const { ws, remote } = setup();
