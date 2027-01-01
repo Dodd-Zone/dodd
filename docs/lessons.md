@@ -155,7 +155,8 @@ In Codex and Antigravity the question would not reach you, so the file stays blo
 
 It compares the task in your message with the session's model and effort and with your usage limits, by local rules, without any request. When
 something fits clearly better it asks once: continue, switch first, or go to another tool. It never switches by itself. Small requests are left alone. At most two
-suggestions per session; "keep this model" ends them. The models are in `packages/core-lib/src/models.json`; override them with `advisor.models` in
+suggestions per session; "keep this model" ends them. A child's report that comes back, and a task another T3 Code thread hands over, bring no question.
+The models are in `packages/core-lib/src/models.json`; override them with `advisor.models` in
 `dodd.config.yaml`.
 
 ### Session facts

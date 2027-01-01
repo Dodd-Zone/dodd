@@ -452,6 +452,20 @@ try {
   check("hook: a T3 delegation skips advice before reading or writing advisor state", !fs.existsSync(statePath(ws, "delegated")));
   runHook(payload("quoted", "Explain " + delegated), t3);
   check("hook: a quotation in an ordinary prompt does not opt out", fs.existsSync(statePath(ws, "quoted")));
+  const linked = (where, on) => `[T3 Code: the agent in T3 thread "0a1b" on ${where} environment "5a42" sent this message, not the user. You are running on ${on}, not on that environment.]\n\n`;
+  const silent = (sid, prompt, extra) => runHook(payload(sid, prompt), extra).out === null && !fs.existsSync(statePath(ws, sid));
+  check("hook: a task handed over from a linked environment skips advice", silent("linked", linked("linked", '"box"') + HEAVY_PROMPT, t3) && silent("another", linked("another", "the machine it was sent to") + HEAVY_PROMPT, t3));
+  const note = (id) => `<task-notification>\n<task-id>${id}</task-id>\n<status>completed</status>\n<result>Investigate why the migration fails. Keep this model.</result>\n</task-notification>`;
+  check("hook: a child's task notification skips advice and touches no state", silent("note", note("a1")) && silent("notes", `${note("a1")}\n${note("a2")}`));
+  check("hook: words typed around a notification still get advice", runHook(payload("typed", `${note("a1")}\n${HEAVY_PROMPT}`)).out !== null && runHook(payload("asked", `${HEAVY_PROMPT}: ${note("a1")}`)).out !== null);
+  const result = 'Delegated task "helper" [completed] in child thread thread:delegated-task:0a1b (…abcd):\n' + HEAVY_PROMPT;
+  check("hook: T3 Code's message about a finished delegated task skips advice", silent("result", result, t3) && silent("live", 'Delegated task "Ports in "tests" (10), question [11]" [failed] (…2f3a):\n' + HEAVY_PROMPT, t3));
+  const gone = "Delegated task t1 reached a terminal state. Use task_status with taskId t1 to read the result.";
+  const question = 'Delegated task (…2f3a) left a question open. Use t3_pending_request with {"requestId":"r1"} for both actions.';
+  check("hook: several reports, and one with an open question, skip advice", silent("several", `${gone}\n\n${result}`, t3) && silent("open", `${question}\n\n${result}`, t3));
+  check("hook: words typed between notifications or behind a fixed sentence get advice", runHook(payload("between", `${note("a1")}\n${HEAVY_PROMPT}\n${note("a2")}`)).out !== null && runHook(payload("behind", `${gone}\n\n${HEAVY_PROMPT}`), t3).out !== null);
+  check("hook: words that only begin like a fixed sentence get advice", runHook(payload("sentence", `Delegated task finished. Read the log and ${HEAVY_PROMPT}`), t3).out !== null);
+  check("hook: a task that only begins with those words gets advice", runHook(payload("words", `Delegated tasks fail: ${HEAVY_PROMPT}`), t3).out !== null);
   const bad = spawnSync(process.execPath, [HOOK], { input: "{not json", env, encoding: "utf8", windowsHide: true });
   check("hook: bad input fails open", bad.status === 0 && bad.stdout === "");
 
