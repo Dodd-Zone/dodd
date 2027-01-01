@@ -1,6 +1,7 @@
 // Case 16, shell: the v0.53 shell (R1; frames 0149, 0150, 0186; owner decisions Q83, Q89, Q90, D17).
 //   - every address, old and new, reaches its page: the final address with its query, the h1 in the
-//     top bar, the rail destination and the destination tab marked;
+//     top bar, the rail destination and the destination tab marked; the h1 names the page, as the browser's tab does,
+//     and on a wide window the tab of that name doesn't begin right under it;
 //   - desktop: a 208px rail of seven destinations with no key boxes, a 56px bar, no page tools; search
 //     opens the palette and Capture the brain dump; keys 1-7 open the destinations;
 //   - the menu collapses to 64px, keeps its names and its state after a load;
@@ -20,18 +21,18 @@ import { flow } from "../lib/spec.mjs";
 const ROUTES = [
   ["/", "/", "Overview", "today", ""],
   ["/today", "/", "Overview", "today", ""],
-  ["/?task=T-0008", "/tasks?task=T-0008", "Work", "work", "tasks"],
+  ["/?task=T-0008", "/tasks?task=T-0008", "Tasks", "work", "tasks"],
   ["/?question=Q-1", "/review?item=question:Q-1", "Review", "review", "waiting"],
-  ["/tasks", "/tasks", "Work", "work", "tasks"],
-  ["/tasks?view=week", "/tasks?due=week", "Work", "work", "tasks"],
-  ["/tasks?view=list&scope=open&unfiled=1", "/tasks?project=none", "Work", "work", "tasks"],
+  ["/tasks", "/tasks", "Tasks", "work", "tasks"],
+  ["/tasks?view=week", "/tasks?due=week", "Tasks", "work", "tasks"],
+  ["/tasks?view=list&scope=open&unfiled=1", "/tasks?project=none", "Tasks", "work", "tasks"],
   ["/tasks/settings", "/tasks/settings", "Task settings", "work", "tasks"],
   ["/projects", "/projects", "Projects", "projects", ""],
   ["/projects/ATLAS", "/projects/ATLAS", null, "projects", ""],
-  ["/missions", "/missions", "Work", "work", "missions"],
-  ["/roadmaps", "/roadmaps", "Work", "work", "roadmaps"],
-  ["/inbox", "/inbox", "Work", "work", "inbox"],
-  ["/inbound", "/inbound", "Work", "work", "inbound"],
+  ["/missions", "/missions", "Missions", "work", "missions"],
+  ["/roadmaps", "/roadmaps", "Roadmaps", "work", "roadmaps"],
+  ["/inbox", "/inbox", "Inbox", "work", "inbox"],
+  ["/inbound", "/inbound", "Inbound", "work", "inbound"],
   ["/review", "/review", "Review", "review", "waiting"],
   ["/review?tab=history", "/review?tab=history", "Review", "review", "history"],
   ["/review/activation", "/review?kind=activation", "Review", "review", "waiting"],
@@ -39,23 +40,23 @@ const ROUTES = [
   ["/review/updates", "/review?kind=update", "Review", "review", "waiting"],
   ["/review/question/Q-1", "/review/question/Q-1", null, "review", "waiting"],
   ["/review/inbound/github/acme%2Fapp/12", "/review/inbound/github/acme%2Fapp/12", null, "review", "waiting"],
-  ["/library", "/library", "Knowledge", "knowledge", "library"],
-  ["/library/lessons", "/library/lessons", "Knowledge", "knowledge", "lessons"],
-  ["/library/next", "/tasks", "Work", "work", "tasks"],
+  ["/library", "/library", "Library", "knowledge", "library"],
+  ["/library/lessons", "/library/lessons", "Lessons", "knowledge", "lessons"],
+  ["/library/next", "/tasks", "Tasks", "work", "tasks"],
   ["/library/project-context", "/projects", "Projects", "projects", ""],
-  ["/library/health", "/library/health", "Knowledge", "knowledge", "health"],
-  ["/library/knowledge", "/library/health", "Knowledge", "knowledge", "health"],
-  ["/sessions", "/sessions", "Activity", "activity", "sessions"],
-  ["/activity", "/activity", "Activity", "activity", "feed"],
-  ["/system?tab=activity&days=30&area=task", "/activity?since=30d&type=task", "Activity", "activity", "feed"],
-  ["/system", "/system", "System", "system", "jobs"],
-  ["/pulse?job=notes-digest", "/system?job=notes-digest", "System", "system", "jobs"],
-  ["/system?tab=versions", "/system?tab=versions", "System", "system", "versions"],
-  ["/status", "/system?tab=versions", "System", "system", "versions"],
-  ["/packs", "/system?tab=versions", "System", "system", "versions"],
-  ["/packs/fx-notes-pack", "/system?tab=versions&pack=fx-notes-pack", "System", "system", "versions"],
-  ["/system?tab=providers", "/system?tab=providers", "System", "system", "providers"],
-  ["/system?tab=feedback", "/system?tab=feedback", "System", "system", "feedback"],
+  ["/library/health", "/library/health", "Health", "knowledge", "health"],
+  ["/library/knowledge", "/library/health", "Health", "knowledge", "health"],
+  ["/sessions", "/sessions", "Sessions", "activity", "sessions"],
+  ["/activity", "/activity", "Feed", "activity", "feed"],
+  ["/system?tab=activity&days=30&area=task", "/activity?since=30d&type=task", "Feed", "activity", "feed"],
+  ["/system", "/system", "Jobs", "system", "jobs"],
+  ["/pulse?job=notes-digest", "/system?job=notes-digest", "Jobs", "system", "jobs"],
+  ["/system?tab=versions", "/system?tab=versions", "Versions and updates", "system", "versions"],
+  ["/status", "/system?tab=versions", "Versions and updates", "system", "versions"],
+  ["/packs", "/system?tab=versions", "Versions and updates", "system", "versions"],
+  ["/packs/fx-notes-pack", "/system?tab=versions&pack=fx-notes-pack", "Versions and updates", "system", "versions"],
+  ["/system?tab=providers", "/system?tab=providers", "Providers", "system", "providers"],
+  ["/system?tab=feedback", "/system?tab=feedback", "Feedback", "system", "feedback"],
   ["/tasks/T-0008", "/tasks/T-0008", null, "work", "tasks"],
   ["/missions/2026-12-03-orbit-release-train", "/missions/2026-12-03-orbit-release-train", null, "work", "missions"],
   ["/library/item/vault/learnings/export-checksums/README.md", "/library/item/vault/learnings/export-checksums/README.md", null, "knowledge", "library"],
@@ -95,6 +96,15 @@ async function shellState(page) {
     h1s: document.querySelectorAll(`${heading}, main .sr-only [data-part='heading'] h1`).length,
     dest: document.querySelector(".dodd-rail a[aria-current]")?.getAttribute("data-page") ?? "",
     tab: document.querySelector('.canvas > .dodd-tabs a[aria-current="page"]')?.getAttribute("data-page") ?? "",
+    title: document.title,
+    under: (() => {
+      const h1 = document.querySelector(heading), row = document.querySelector(".canvas > .dodd-tabs");
+      if (!h1 || !row?.checkVisibility()) return false;
+      const words = document.createRange();
+      words.selectNodeContents(h1);
+      const { left } = words.getBoundingClientRect();
+      return [...row.querySelectorAll("a > span:first-child")].some((e) => Math.abs(e.getBoundingClientRect().left - left) < 16 && e.textContent === h1.textContent);
+    })(),
   }), HEADING);
 }
 
@@ -105,7 +115,7 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
   for (const [from, to, h1, dest, tab] of ROUTES) {
     const res = await open(page, from, reloads);
     const s = await shellState(page);
-    const got = [res.status() === 200 || `HTTP ${res.status()}`, s.path === to || `landed on ${s.path}`, !h1 || s.h1 === h1 || `h1 "${s.h1}"`, s.h1s === 1 || `${s.h1s} page headings`, s.dest === dest || `rail "${s.dest}"`, s.tab === tab || `tab "${s.tab}"`].filter((x) => x !== true);
+    const got = [res.status() === 200 || `HTTP ${res.status()}`, s.path === to || `landed on ${s.path}`, !h1 || s.h1 === h1 || `h1 "${s.h1}"`, s.h1s === 1 || `${s.h1s} page headings`, !h1 || s.title.split(" · ").includes(h1) || `tab of the browser "${s.title}"`, phone || !s.under || `"${s.h1}" stands right under itself`, s.dest === dest || `rail "${s.dest}"`, s.tab === tab || `tab "${s.tab}"`].filter((x) => x !== true);
     if (got.length) wrong.push(`${from}: ${got.join(", ")}`);
   }
   if (reloads.length) t.diagnostic(`loaded a second document after the first: ${reloads.join(", ")}`);

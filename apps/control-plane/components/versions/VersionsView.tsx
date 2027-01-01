@@ -12,7 +12,7 @@ export function VersionsView() {
   return (
     <>
       <RecordTitle />
-      <PageTitle title="System" sub={<ReleasesChecked view={view} />} />
+      <PageTitle title="Versions and updates" sub={<ReleasesChecked view={view} />} />
       <VersionsList view={view} />
     </>
   );

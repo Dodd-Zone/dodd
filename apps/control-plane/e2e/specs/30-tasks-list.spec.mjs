@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { dashboardEnv, startDashboard } from "../../../../ops/scripts/lib/dashboard-harness.mjs";
 import { fileOf, writeMany, writeTask, writeTasks } from "../fixtures/tasks.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { edgeContrast } from "../lib/device.mjs";
 import { count, expectAccessible, expectCount, expectWidths, focused, links, openList, rows } from "../lib/list-page.mjs";
 import { afterWrite, eventually, settle } from "../lib/page.mjs";
 import { settled } from "../lib/record.mjs";
@@ -133,6 +134,50 @@ flow("tasks.search-rest", desktop, async ({ page, go }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await input.focus();
   await eventually(async () => assert.deepEqual([(await box.boundingBox()).width > 250, await iconAlone(input)], [true, false]));
+});
+
+// The edge of the search and of the filters is seen without the mouse; under it, open and chosen they differ from rest.
+flow("tasks.edges", { server: "empty" }, async ({ page, phone, go }) => {
+  await openList(page, go, url());
+  const bar = page.locator(".dodd-page .dodd-toolbar");
+  const edge = (at) => at.evaluate((e) => getComputedStyle(e).borderTopColor);
+  const seen = async (at, name) => { const has = await edgeContrast(at); assert.ok(has >= 3, `${name}: ${has.toFixed(2)}:1`); return edge(at); };
+  const field = bar.locator(".dodd-search"), filter = bar.locator(".dodd-select > button").filter({ visible: true }).first();
+  const rest = await seen(field, "the search");
+  if (phone) {
+    const unfold = bar.getByRole("button", { name: /^Filters/ });
+    const folded = await seen(unfold, "the button of the filters");
+    await unfold.tap();
+    assert.notEqual(await seen(unfold, "the same, open"), folded);
+    const chips = bar.locator(".dodd-chip [data-part='control']");
+    const [chosen, other] = [await seen(chips.and(page.locator(":checked")).first(), "the chosen one"), await seen(chips.and(page.locator(":not(:checked)")).first(), "one to choose")];
+    assert.notEqual(chosen, other);
+  }
+  assert.equal(await seen(filter, "a filter"), rest, "the search has the edge of the filters beside it");
+  if (!phone) {
+    // "Search everything" in the top bar looks and answers as the others do, also where only its icon is left.
+    const everything = page.getByRole("button", { name: "Search everything" });
+    const size = page.viewportSize();
+    for (const width of [768, size.width]) {
+      await page.setViewportSize({ ...size, width });
+      assert.equal(await seen(everything, `"Search everything" at ${width}px`), rest);
+    }
+    const under = [];
+    for (const at of [field, filter, everything]) {
+      await at.hover();
+      under.push(await seen(at, "under the mouse"));
+    }
+    assert.ok(under[0] !== rest && under.every((edge) => edge === under[0]), `all the same under the mouse, and not as at rest: ${under}`);
+    await page.mouse.move(0, 0);
+    await everything.focus();
+    assert.equal(await everything.evaluate((e) => getComputedStyle(e).outlineStyle), "solid");
+    await field.getByRole("searchbox").focus();
+    assert.equal(await field.evaluate((e) => getComputedStyle(e).outlineStyle), "solid");
+    await page.keyboard.press("Tab");
+    assert.equal(await filter.evaluate((e) => getComputedStyle(e).outlineStyle), "solid");
+    await filter.press("Enter");
+    assert.notEqual(await seen(filter, "an open filter"), rest);
+  }
 });
 
 // Forced colours (Windows high contrast) paint the words in the system's colour: the icon still stands alone, on nothing.

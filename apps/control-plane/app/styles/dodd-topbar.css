@@ -66,7 +66,7 @@
   width: 256px;
   height: 32px;
   padding: 0 var(--dodd-space-md);
-  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border: var(--dodd-border-width) solid var(--dodd-color-outline);
   border-radius: var(--dodd-radius-md);
   background: var(--dodd-color-surface);
   color: var(--dodd-color-text-muted);
@@ -79,7 +79,7 @@
 .topbar [data-part='search'] > kbd { padding: 0; border: 0; background: none; color: inherit; font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
 
 @media (hover: hover) {
-  .topbar [data-part='search']:hover { border-color: var(--dodd-color-text-muted); color: var(--dodd-color-text-secondary); }
+  .topbar [data-part='search']:hover { border-color: var(--dodd-color-text-secondary); color: var(--dodd-color-text-secondary); }
 }
 
 /* ---- Trail: above the title of a nested page ---- */
@@ -129,6 +129,11 @@
 .dodd-tabs > [data-page='inbox'] > [data-part='count'] { min-width: calc(2ch + 1px); } /* the pixel is for rounding */
 .dodd-tabs [data-tone='warn'] { color: var(--dodd-color-amber); }
 .canvas > .dodd-tabs { padding-inline: var(--frame-px); }
+/* The title over the tabs is the page's: the name of what they belong to stands before them, or "Tasks" would stand right under "Tasks". A screen
+   reader has it from the row's label. On a phone the title stands at the other side. */
+@media (min-width: 761px) {
+  .dodd-tabs[data-section]::before { content: attr(data-section) / ''; flex: none; align-self: center; padding-inline-end: var(--dodd-space-xl); border-inline-end: var(--dodd-border-width) solid var(--dodd-color-separator); color: var(--dodd-color-text-muted); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
+}
 
 /* The bar and its tabs are one block, with the line under the tabs. A page that brings its own (a project, Review) draws
    them at its top, over the page's padding. */
@@ -161,5 +166,10 @@ main .dodd-tabs { margin: calc(-1 * var(--frame-pt)) calc(-1 * var(--frame-px)) 
 @media (max-width: 760px), (pointer: coarse) {
   .dodd-tabs > a { min-height: 44px; }
   .dodd-tabs > a::before { content: ''; position: absolute; inset: 0 min(0px, calc(50% - var(--dodd-size-control-phone) / 2)); }
+}
+/* Where the side menu and the bar leave the title least room, the search gives up its keys, so that the longest name of a tab is read whole. */
+@media (min-width: 761px) and (max-width: 800px) {
+  .topbar [data-part='search'] { justify-content: center; min-width: var(--dodd-size-control-phone); }
+  .topbar [data-part='search'] > kbd { display: none; }
 }
 @media (pointer: coarse) { .topbar [data-part='search'] { height: var(--dodd-size-control-phone); } }

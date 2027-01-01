@@ -125,7 +125,7 @@ check("RailNav: the current destination is the page (Overview) or holds it (the 
 check("DestinationTabs: the destination's pages as links, the current one marked; none for Overview", () => {
   const nav = resolveNav().destinations;
   const m = html(h(DestinationTabs, { nav, address: "/library/lessons", badges: {} }));
-  assert.match(m, /<nav aria-label="Knowledge pages" class="dodd-tabs">/);
+  assert.match(m, /<nav aria-label="Knowledge pages" data-section="Knowledge" class="dodd-tabs">/, "what the tabs belong to stands before them");
   assert.deepEqual([...m.matchAll(/data-page="([^"]+)"/g)].map((x) => x[1]), ["library", "lessons", "health"]);
   assert.match(m, /href="\/library\/lessons" aria-current="page"|aria-current="page"[^>]*href="\/library\/lessons"/);
   assert.equal((m.match(/aria-current=/g) ?? []).length, 1);
@@ -136,6 +136,7 @@ check("DestinationTabs: the destination's pages as links, the current one marked
   const review = html(h(DestinationTabs, { nav, address: "/review?tab=history", badges: { waiting: 9 } }));
   assert.match(review, /data-page="waiting"[^>]*href="\/review"[\s\S]*?<span data-part="count">9<\/span>/);
   assert.deepEqual([...review.matchAll(/data-page="([^"]+)"[^>]*aria-current="page"/g)].map((x) => x[1]), ["history"]);
+  assert.doesNotMatch(review, /data-section/, "both pages of Review are titled Review: it would stand there twice");
   // A count that could not be read says so, as in the menu; one that is on its way says nothing yet.
   const unread = (more: object) => html(h(DestinationTabs, { nav, address: "/review", badges: { waiting: null }, ...more })).match(/data-page="waiting"[\s\S]*?<\/a>/)![0];
   assert.match(unread({}), /<span data-part="count" aria-hidden="true">–<\/span><span class="sr-only">count unavailable<\/span>/);

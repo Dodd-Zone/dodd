@@ -188,6 +188,14 @@ export function activeDestinationId(destinations: NavDestination[], pathname: st
   return best;
 }
 
+/** What the page at an address is called: its tab, or its destination where that has no tabs ("" when neither is known). A page under a tab
+ *  has that tab's name. Both tabs of Review are Review: "Waiting" alone doesn't say for what. */
+export function pageName(destinations: NavDestination[], address: string): string {
+  const dest = destinations.find((d) => d.id === activeDestinationId(destinations, address));
+  if (!dest || dest.id === "review") return dest?.label ?? "";
+  return dest.children.find((p) => p.id === activePageId(dest.children, address))?.label ?? dest.label;
+}
+
 /** Whether the pathname is a destination's tab itself (/tasks, /library/lessons), not a page under one (/projects/ATLAS). */
 export function isTabPath(destination: NavDestination | undefined, pathname: string): boolean {
   return !!destination && (destination.href === pathname || destination.children.some((c) => c.href === pathname));

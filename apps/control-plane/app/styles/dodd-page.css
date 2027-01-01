@@ -122,15 +122,17 @@ main > .dodd-page { padding: var(--frame-pt) var(--frame-px) var(--dodd-space-xx
 .dodd-page .dodd-row-dated .dodd-time > time { font: inherit; }
 .dodd-page .dodd-row-today .dodd-time[data-tone='normal'] { color: var(--dodd-color-text); }
 
-/* ---- The search has the edge of the filters beside it ---- */
-.dodd-page .dodd-toolbar .dodd-search:not(:focus-within) { border-color: var(--dodd-color-separator); }
+/* ---- The search and the filters have the edge of a control (text-field.css), and so have the button that unfolds the filters and the chips
+   in them: 3:1 on what is behind. Under the mouse it is brighter; open or chosen it is emerald. ---- */
+.dodd-page .dodd-toolbar :is(.dodd-toolbar-toggle > [data-part='control'], .dodd-chip [data-part='control']:not(:checked, :disabled)) { border-color: var(--dodd-color-outline); }
+.dodd-page .dodd-toolbar .dodd-toolbar-toggle > [data-part='control'][aria-expanded='true'] { border-color: var(--dodd-color-emerald); }
+@media (hover: hover) {
+  .dodd-page .dodd-toolbar :is(.dodd-search:not(:focus-within), .dodd-select > [data-part='control']:not([aria-expanded='true'], :disabled)):hover { border-color: var(--dodd-color-text-secondary); }
+}
 
 /* ---- What stands last in a row ends in one line ---- */
 .dodd-page[data-list='projects'] .dodd-row > [data-part='status'] { justify-content: end; }
 .dodd-page[data-list='notes'] { --tag-width: 80px; }
-
-/* ---- A filter: "Status: Open" ---- */
-.dodd-page .dodd-toolbar .dodd-select > [data-part='control']:not([aria-expanded='true']) { border-color: var(--dodd-color-separator); }
 
 /* ---- The lists of the older parts in these pages (a dropdown in a panel): what the keys or the mouse are on is
    filled, as in the kit's lists, without the coloured line that the older pages still have. A dropdown's list stands in the body. ---- */

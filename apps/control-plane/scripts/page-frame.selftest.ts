@@ -1,6 +1,6 @@
 // Self-test: the title of a page in the top bar (components/shell/TopBar.tsx), rendered to static markup, and the scroll
 // container of the phone:
-//   - PageTitle: one h1; the trail, and Back to its last page, only when given;
+//   - PageTitle: one h1, the name of the page and not of its destination; the trail, and Back to its last page, only when given;
 //     no page tools (search and Capture are the top bar's); outside the
 //     shell (server render) the heading stays in the page, visually hidden;
 //   - a long title is cut on a wide window and wraps on a phone; tabs, Back and the tab bar are big enough to press;
@@ -13,7 +13,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 void (async () => {
   (globalThis as { React?: unknown }).React = await import("react");
-  const { PageTitle } = await import("../components/shell/TopBar");
+  const { PageTitle, TopBarProvider } = await import("../components/shell/TopBar");
+  const { PathnameContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime");
+  const { resolveNav } = await import("../lib/nav");
   const { pageBefore } = await import("../lib/page-back");
 
   let passed = 0;
@@ -37,6 +39,12 @@ void (async () => {
     assert.match(m, /<h1>Review<\/h1>/);
     assert.match(m, /<p><span>Changes that wait for you<\/span><\/p>/);
     assert.doesNotMatch(m, /dodd-phone-back|dodd-trail/);
+  });
+
+  check("PageTitle: a page that is a tab is titled by its own name; a record on a phone names the page it belongs to", () => {
+    const at = (pathname: string, title: Parameters<typeof PageTitle>[0]) => html(h(PathnameContext.Provider, { value: pathname }, h(TopBarProvider, { nav: resolveNav().destinations, children: h(PageTitle, title) })));
+    for (const [pathname, title] of [["/tasks", "Tasks"], ["/library/lessons", "Lessons"], ["/activity", "Feed"], ["/system", "Providers"]] as const) assert.match(at(pathname, { title }), new RegExp(`<h1>${title}</h1>`));
+    assert.match(at("/missions/orbit", { inPage: true, title: "Orbit" }), /<span data-part="place">Missions<\/span>/);
   });
 
   check("Back returns to the page before when it was one of ours, else to the page above", () => {
