@@ -13,7 +13,7 @@
 //             again, then see the new holder. (Without the guard, a slow taker
 //             could rename away the fresh lock a faster one had just made.)
 //   update:   the holder rewrites its record atomically (temp file plus rename).
-//   release:  the holder moves the file to <dir>/old/.
+//   release:  the holder moves the file to <dir>/old/, or removes it where old/ can't take it.
 //
 // Windows refuses a rename onto or away from a file another process has open for
 // a moment (EPERM, EBUSY, EACCES): those are retried a few times with a backoff.
@@ -204,15 +204,33 @@ export function updateLock(file, record) {
   }
 }
 
-/** Move the lock to <dir>/old/. True when there was one to move. */
+/** Move the lock to <dir>/old/, or remove it where it can't be moved there. True when there was one. */
 export function releaseLock(file) {
   const tomb = tombstonePath(file);
+  let mine;
+  try {
+    mine = fs.readFileSync(file, 'utf8');
+  } catch {
+    /* the move below says what is wrong */
+  }
   try {
     fs.mkdirSync(path.dirname(tomb), { recursive: true });
     retrying(() => fs.renameSync(file, tomb));
     return true;
   } catch (e) {
-    if (e?.code === 'ENOENT') return false;
+    // Nothing to move: no lock, also when another one appeared since. mkdir says ENOENT too, for an old/ that links to nowhere: then the lock is still there.
+    if (e?.code === 'ENOENT' && (e.syscall === 'rename' || !fs.existsSync(file))) return false;
+    // old/ can't take it (another user's, a plain file, no room for it): the lock goes without a trace, or it would stay held.
+    // A lock that is another one by now stays.
+    // One that changes hands between this look and the removal would go too; moving has the same gap, and a wider one.
+    try {
+      if (mine !== undefined && fs.readFileSync(file, 'utf8') === mine) {
+        retrying(() => fs.rmSync(file, { force: true }));
+        return true;
+      }
+    } catch {
+      /* it can't be removed either: the first error says why */
+    }
     throw e;
   }
 }

@@ -615,6 +615,32 @@ try {
     check('lock: a file-system error is a coded io error', await rejects(() => fetchRelease(o), 'io', /E[A-Z]+/));
     fs.rmSync(lockFile, { recursive: true });
 
+    // old/ can't take a released lock (here: it is a plain file): the lock still goes.
+    const { releaseLock, takeLock } = await import('../../packages/core-lib/src/locks.mjs');
+    const held = path.join(o.cacheDir, 'release', 'x.lock'), oldDir = path.join(path.dirname(held), 'old');
+    takeLock(held, { pid: process.pid });
+    fs.writeFileSync(oldDir, '');
+    let said;
+    try { said = releaseLock(held); } catch (e) { said = e.code; }
+    check('lock: released also when old/ cannot take it', said === true && !fs.existsSync(held), said);
+    check('lock: and can be taken again', takeLock(held, { pid: process.pid }).ok);
+    // Another lock that appeared while the move was tried stays, and so does the error.
+    const { renameSync } = fs;
+    fs.rmSync(oldDir);
+    fs.renameSync = () => {
+      fs.writeFileSync(held, 'another');
+      throw Object.assign(new Error('refused'), { code: 'EXDEV' });
+    };
+    try { said = releaseLock(held); } catch (e) { said = e.code; } finally { fs.renameSync = renameSync; }
+    check('lock: a lock that is another one by now stays', said === 'EXDEV' && fs.readFileSync(held, 'utf8') === 'another', said);
+    // The lock was gone when it was to be moved, and another one is there since: nothing of ours to release, no error.
+    fs.renameSync = () => {
+      fs.writeFileSync(held, 'the next');
+      throw Object.assign(new Error('gone'), { code: 'ENOENT', syscall: 'rename' });
+    };
+    try { said = releaseLock(held); } catch (e) { said = e.code; } finally { fs.renameSync = renameSync; }
+    check('lock: gone at the move, another one since: false, and that one stays', said === false && fs.readFileSync(held, 'utf8') === 'the next', said);
+
     reset();
     S.faults[A.names.tarball] = { drip: { chunks: 10, everyMs: 150 } }; // holds the lock for about 1.5 s
     const o2 = opts();
