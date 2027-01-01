@@ -148,14 +148,16 @@ check("a change and a folder are read from one line alone, and a very long text 
   assert.deepEqual(["a -> b", "a -> b -> c", " -> a -> b"].map(change), [{ from: "a", to: "b" }, { from: "a", to: "b -> c" }, { from: " -> a", to: "b" }]);
   assert.deepEqual(["a", "a -> ", " -> b", "a -> b\n", "a -> b\nc -> d", "a\nb -> c"].map(change), Array(6).fill(null));
   assert.deepEqual(["Session s started (codex) in a", "S started (x) in a started (y) in b", "S started (x) in a\nS started (y) in b", "S started (x) in a\r\n", "S ", ""].map(where), ["a", "a started (y) in b", "b", undefined, undefined, undefined]);
+  // A read takes some tens of milliseconds, and ten times that where the machine is busy. With the patterns that end in
+  // "$" and read the whole text it takes most of a minute or more: the limit is far from both.
   const quick = (what: string, read: () => void) => {
     let ms = Infinity; // the best of three tries: another program may hold up one of them
-    for (let i = 0; i < 3 && ms >= 200; i += 1) {
+    for (let i = 0; i < 3 && ms >= 2000; i += 1) {
       const start = performance.now();
       read();
       ms = Math.min(ms, performance.now() - start);
     }
-    assert.ok(ms < 200, `${what}: ${Math.round(ms)} ms`);
+    assert.ok(ms < 2000, `${what}: ${Math.round(ms)} ms`);
   };
   quick("arrows", () => assert.equal(change(`a${" -> ".repeat(100_000)}b\n`), null));
   quick("started", () => assert.equal(where(`${" started (x) in ".repeat(100_000)}\n`), undefined));
