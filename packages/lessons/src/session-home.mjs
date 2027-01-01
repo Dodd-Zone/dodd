@@ -116,24 +116,31 @@ function fmList(fm, key) {
   return [];
 }
 
+/** The names in content/tasks, read at the first call and then kept ([] when the folder can't be read). One lookup
+ *  hands this on to the next, so that the folder is read once at most. */
+export function taskNames(contentDir) {
+  let names;
+  return () => {
+    if (!names) {
+      try {
+        names = fs.readdirSync(path.join(contentDir, "tasks"));
+      } catch {
+        names = [];
+      }
+    }
+    return names;
+  };
+}
+
 /** The task file for an id (content/tasks/T-NNNN-*.md), or null. */
-export function taskFile(contentDir, taskId) {
-  try {
-    const name = fs.readdirSync(path.join(contentDir, "tasks")).find((f) => f.startsWith(`${taskId}-`) && f.endsWith(".md"));
-    return name ? path.join(contentDir, "tasks", name) : null;
-  } catch {
-    return null;
-  }
+export function taskFile(contentDir, taskId, tasks = taskNames(contentDir)) {
+  const name = tasks().find((f) => f.startsWith(`${taskId}-`) && f.endsWith(".md"));
+  return name ? path.join(contentDir, "tasks", name) : null;
 }
 
 /** The task that lists this session in `sessions:`, or null (its id). Of several the one with the highest number. */
-export function taskListing(contentDir, sessionId) {
-  let names = [];
-  try {
-    names = fs.readdirSync(path.join(contentDir, "tasks")).filter((f) => /^T-\d{4,}.*\.md$/.test(f));
-  } catch {
-    return null;
-  }
+export function taskListing(contentDir, sessionId, tasks = taskNames(contentDir)) {
+  const names = tasks().filter((f) => /^T-\d{4,}.*\.md$/.test(f));
   for (const f of names.sort().reverse()) {
     const fm = frontmatterOf(logHead(path.join(contentDir, "tasks", f)));
     if (fmList(fm, "sessions").includes(sessionId)) return f.replace(/^(T-\d{4,}).*$/, "$1");
@@ -184,8 +191,8 @@ export function resolveParentLink(contentDir, link) {
 }
 
 /** The home a task points to: its first link that resolves, else null. */
-function homeOfTask(contentDir, taskId) {
-  const file = taskFile(contentDir, taskId);
+function homeOfTask(contentDir, taskId, tasks) {
+  const file = taskFile(contentDir, taskId, tasks);
   if (!file) return null;
   const fm = frontmatterOf(logHead(file));
   for (const link of fmList(fm, "links")) {
@@ -203,7 +210,7 @@ function homeOfTask(contentDir, taskId) {
  * (a folder behind a link does not count: nothing can be written there).
  * `general` marks the fallback (the general mission, which may not exist yet).
  */
-export function resolveSessionHome(ws, { sessionId, home = null, task = null, depth = 0 } = {}) {
+export function resolveSessionHome(ws, { sessionId, home = null, task = null, depth = 0, tasks = taskNames(path.join(ws, "content")) } = {}) {
   const contentDir = path.join(ws, "content");
   const named = home ? asOnDisk(contentDir, parseHome(home)) : null;
   if (named) {
@@ -216,13 +223,14 @@ export function resolveSessionHome(ws, { sessionId, home = null, task = null, de
   if (existing) return { kind: existing.parent.kind, home: existing.parent.home, sessions: existing.parent.sessions, folder: existing, why: "a folder already records this session" };
   const presence = ID_RE.test(String(sessionId ?? "")) ? readJson(path.join(stateDirOf(ws), "presence", `${sessionId}.json`)) : null;
   // The files are named T-0001: an id in small letters (an older presence record, a call) means the same task.
-  const taskId = [task, presence?.task, taskListing(contentDir, sessionId)].map((t) => String(t ?? "").trim().toUpperCase()).find((t) => TASK_RE.test(t));
+  const asId = (t) => [String(t ?? "").trim().toUpperCase()].find((v) => TASK_RE.test(v));
+  const taskId = asId(task) ?? asId(presence?.task) ?? asId(taskListing(contentDir, sessionId, tasks));
   if (taskId) {
-    const h = homeOfTask(contentDir, taskId);
+    const h = homeOfTask(contentDir, taskId, tasks);
     if (h) return h;
   }
   if (depth < 3 && presence?.parent && ID_RE.test(presence.parent) && presence.parent !== sessionId) {
-    const p = resolveSessionHome(ws, { sessionId: presence.parent, depth: depth + 1 });
+    const p = resolveSessionHome(ws, { sessionId: presence.parent, depth: depth + 1, tasks });
     if (!p.general || p.folder) return { kind: p.kind, home: p.home, sessions: p.sessions, why: `the parent session ${presence.parent.slice(0, 8)}'s home` };
   }
   return { ...parseHome(`missions/${GENERAL_MISSION}`), general: true, why: "no task or parent: the general mission" };

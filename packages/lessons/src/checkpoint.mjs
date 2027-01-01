@@ -17,7 +17,7 @@ import { stateDirOf } from "./names.mjs";
 import { readJson } from "./small.mjs";
 import { redactSecrets } from "./secrets.mjs";
 import { replaceEmails } from "../../core-lib/src/linear-text.mjs";
-import { checkpointFile, resolveSessionHome, taskFile, taskListing } from "./session-home.mjs";
+import { checkpointFile, resolveSessionHome, taskFile, taskListing, taskNames } from "./session-home.mjs";
 import { writeFileAtomic } from "../../core-lib/src/fs-atomic.mjs";
 
 export const CHECKPOINT_MAX = 12 * 1024;
@@ -137,12 +137,16 @@ export function writeCheckpoint(ws, { sessionId, harness = "claude-code", trigge
     const content = path.join(ws, "content");
     const id = (text) => /^T-\d{4,}$/.exec(String(text ?? "").trim().toUpperCase())?.[0];
     const before = /^task: (.*)$/m.exec(/^---\n[\s\S]*?\n---/.exec(prev.replace(/\r\n/g, "\n"))?.[0] ?? "")?.[1];
-    const [guess, ...more] = touches.tasks.filter((t) => taskFile(content, t));
-    const earlier = id(before) && taskFile(content, id(before)) ? id(before) : null;
-    const task = id(presence.task) ?? taskListing(content, sessionId) ?? earlier ?? (more.length ? null : guess);
+    const tasks = taskNames(content);
+    const earlier = () => (id(before) && taskFile(content, id(before), tasks) ? id(before) : null);
+    const only = () => {
+      const [guess, ...more] = touches.tasks.filter((t) => taskFile(content, t, tasks));
+      return more.length ? null : guess;
+    };
+    const task = id(presence.task) ?? taskListing(content, sessionId, tasks) ?? earlier() ?? only();
     let home = null;
     try {
-      home = resolveSessionHome(ws, { sessionId, task });
+      home = resolveSessionHome(ws, { sessionId, task, tasks });
     } catch {
       home = null;
     }
