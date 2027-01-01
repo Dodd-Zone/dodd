@@ -1,7 +1,6 @@
 // Case 16, shell: the v0.53 shell (R1; frames 0149, 0150, 0186; owner decisions Q83, Q89, Q90, D17).
 //   - every address, old and new, reaches its page: the final address with its query, the h1 in the
-//     top bar, the rail destination and the destination tab marked; the h1 names the page, as the browser's tab does,
-//     and on a wide window the tab of that name doesn't begin right under it;
+//     top bar, the rail destination and the destination tab marked; the h1 names the page, as the browser's tab does;
 //   - desktop: a 208px rail of seven destinations with no key boxes, a 56px bar, no page tools; search
 //     opens the palette and Capture the brain dump; keys 1-7 open the destinations;
 //   - the menu collapses to 64px, keeps its names and its state after a load;
@@ -97,14 +96,6 @@ async function shellState(page) {
     dest: document.querySelector(".dodd-rail a[aria-current]")?.getAttribute("data-page") ?? "",
     tab: document.querySelector('.canvas > .dodd-tabs a[aria-current="page"]')?.getAttribute("data-page") ?? "",
     title: document.title,
-    under: (() => {
-      const h1 = document.querySelector(heading), row = document.querySelector(".canvas > .dodd-tabs");
-      if (!h1 || !row?.checkVisibility()) return false;
-      const words = document.createRange();
-      words.selectNodeContents(h1);
-      const { left } = words.getBoundingClientRect();
-      return [...row.querySelectorAll("a > span:first-child")].some((e) => Math.abs(e.getBoundingClientRect().left - left) < 16 && e.textContent === h1.textContent);
-    })(),
   }), HEADING);
 }
 
@@ -115,7 +106,7 @@ flow("shell", { parallel: true, timeout: 240_000 }, async ({ page, phone, go, t 
   for (const [from, to, h1, dest, tab] of ROUTES) {
     const res = await open(page, from, reloads);
     const s = await shellState(page);
-    const got = [res.status() === 200 || `HTTP ${res.status()}`, s.path === to || `landed on ${s.path}`, !h1 || s.h1 === h1 || `h1 "${s.h1}"`, s.h1s === 1 || `${s.h1s} page headings`, !h1 || s.title.split(" · ").includes(h1) || `tab of the browser "${s.title}"`, phone || !s.under || `"${s.h1}" stands right under itself`, s.dest === dest || `rail "${s.dest}"`, s.tab === tab || `tab "${s.tab}"`].filter((x) => x !== true);
+    const got = [res.status() === 200 || `HTTP ${res.status()}`, s.path === to || `landed on ${s.path}`, !h1 || s.h1 === h1 || `h1 "${s.h1}"`, s.h1s === 1 || `${s.h1s} page headings`, !h1 || s.title.split(" · ").includes(h1) || `tab of the browser "${s.title}"`, s.dest === dest || `rail "${s.dest}"`, s.tab === tab || `tab "${s.tab}"`].filter((x) => x !== true);
     if (got.length) wrong.push(`${from}: ${got.join(", ")}`);
   }
   if (reloads.length) t.diagnostic(`loaded a second document after the first: ${reloads.join(", ")}`);

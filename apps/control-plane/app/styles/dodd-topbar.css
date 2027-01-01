@@ -129,11 +129,6 @@
 .dodd-tabs > [data-page='inbox'] > [data-part='count'] { min-width: calc(2ch + 1px); } /* the pixel is for rounding */
 .dodd-tabs [data-tone='warn'] { color: var(--dodd-color-amber); }
 .canvas > .dodd-tabs { padding-inline: var(--frame-px); }
-/* The title over the tabs is the page's: the name of what they belong to stands before them, or "Tasks" would stand right under "Tasks". A screen
-   reader has it from the row's label. On a phone the title stands at the other side. */
-@media (min-width: 761px) {
-  .dodd-tabs[data-section]::before { content: attr(data-section) / ''; flex: none; align-self: center; padding-inline-end: var(--dodd-space-xl); border-inline-end: var(--dodd-border-width) solid var(--dodd-color-separator); color: var(--dodd-color-text-muted); font: var(--dodd-type-row-title-weight) var(--dodd-type-row-title-size) / var(--dodd-type-row-title-line) var(--dodd-type-row-title-family); }
-}
 
 /* The bar and its tabs are one block, with the line under the tabs. A page that brings its own (a project, Review) draws
    them at its top, over the page's padding. */
