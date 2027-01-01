@@ -219,14 +219,17 @@ function readBackup(): OverviewHealth["backup"] {
 
 /** What commit-content.mjs wrote down when it stopped a push or one failed. A record that is missing, damaged or without a reason (one
  *  failure that can pass by itself) says nothing. A push made by hand leaves it there, but Git notes each push from this folder in the
- *  log of origin/main. */
+ *  log of origin/main. The log has whole seconds only and the clock can be set back, so the record keeps the line that was on top
+ *  (`seen`): a push above it came later. The times do for a record without one, or when the log has it no more. */
 async function readPushStop(): Promise<PushStop | null> {
   try {
-    const { at, why, files, more } = JSON.parse(fs.readFileSync(path.join(STATE_ROOT, "cache", "content-push-stop.json"), "utf8")) as Record<string, unknown>;
+    const { at, seen, why, files, more } = JSON.parse(fs.readFileSync(path.join(STATE_ROOT, "cache", "content-push-stop.json"), "utf8")) as Record<string, unknown>;
     if (typeof at !== "string" || Number.isNaN(Date.parse(at)) || typeof why !== "string") return null;
-    const log = await promisify(execFile)("git", ["reflog", "show", "--date=unix", "--format=%gd %gs", "-n", "1000", "refs/remotes/origin/main"], { cwd: WORKSPACE_ROOT, timeout: 5000, windowsHide: true }).catch(() => ({ stdout: "" }));
-    const pushed = /@\{(\d+)\} update by push$/m.exec(String(log.stdout))?.[1];
-    if (pushed && Number(pushed) * 1000 > Date.parse(at)) return null;
+    const log = await promisify(execFile)("git", ["reflog", "show", "--no-show-signature", "--date=unix", "--format=%H %gd %gs", "-n", "1000", "refs/remotes/origin/main"], { cwd: WORKSPACE_ROOT, timeout: 5000, windowsHide: true }).catch(() => ({ stdout: "" }));
+    const lines = String(log.stdout).split("\n").filter(Boolean);
+    const push = lines.findIndex((line) => line.endsWith(" update by push"));
+    const known = seen === "" ? lines.length : lines.indexOf(seen as string);
+    if (push >= 0 && (known >= 0 ? push < known : Number(/@\{(\d+)\}/.exec(lines[push]!)?.[1]) * 1000 > Date.parse(at))) return null;
     return { why, files: Array.isArray(files) ? files.filter((f) => typeof f === "string") : [], more: Number.isSafeInteger(more) && Number(more) > 0 ? Number(more) : 0 };
   } catch {
     return null;
