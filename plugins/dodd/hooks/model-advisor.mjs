@@ -69,7 +69,7 @@ import {
 } from "../../../packages/core-lib/src/models.mjs";
 import { findWorkspace as workspace } from "../../../packages/lessons/src/find-workspace.mjs";
 import { enrich, estimateWeight } from "./advisor-context.mjs";
-import { isT3Assignment } from "./t3-delegation.mjs";
+import { isChildReport, isT3Assignment } from "./t3-delegation.mjs";
 import { readStdin } from "./hook-input.mjs";
 
 export const RECHECK_EVERY = 6;
@@ -832,6 +832,8 @@ export function adviseForHook(input, env = process.env, { now = new Date().toISO
   // T3 delivers a delegation as an ordinary prompt without agent_id. Only
   // the delegating session can act on model advice for this assignment.
   if (isT3Assignment(input.prompt, env)) return null;
+  // Nobody typed a child's report: it asks nothing, counts as no prompt and declines nothing.
+  if (isChildReport(input.prompt, env)) return null;
   const sessionId = input.session_id;
   if (!sessionId) return null;
   const home = workspace(input.cwd, env);
