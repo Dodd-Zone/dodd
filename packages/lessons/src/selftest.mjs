@@ -1495,6 +1495,18 @@ await import("./proposal-limit.selftest.mjs");
   check("the checkpoint: presence, then the task that lists the session, before a number it took", listed.join(" ") === "T-0001,alpha T-0003,beta T-0003,beta", listed.join(" "));
   check("the checkpoint takes and keeps no number without a task", unreal.join(" ") === "none,general T-0001,alpha T-0005,beta T-0001,alpha none,general T-0001,alpha", unreal.join(" "));
   check("the checkpoint takes the only task number of the tool calls, none of two, and the task that lists the session before any", got.join(" ") === "T-0001,alpha none,general T-0002,beta", got.join(" "));
+  // One reading of the tasks folder serves every number and every lookup, and none is made when nothing asks.
+  const tasksDir = path.join(ws, "content", "tasks"), { readdirSync } = fs;
+  let reads = 0;
+  fs.readdirSync = (dir, ...rest) => ((reads += dir === tasksDir ? 1 : 0), readdirSync(dir, ...rest));
+  const counted = (session, ...commands) => (reads = 0, `${taken(session, ...commands)},${reads}`);
+  put("content/missions/beta/sessions/2026-01-01-kept/summary.md", "---\nsession_id: kept-session\n---\n");
+  put(".dodd/presence/kept-session.json", '{"task":"T-0001"}');
+  let read;
+  try {
+    read = [counted("many-numbers", "cat T-0001 T-0002 T-0900 T-0901"), counted("with-presence", "cat T-0002 T-0003"), counted("kept-session", "cat T-0002 T-0003")];
+  } finally { fs.readdirSync = readdirSync; }
+  check("the checkpoint reads the tasks folder once at most, and not at all when nothing asks", read.join(" ") === "none,general,1 T-0001,alpha,1 T-0001,beta,0", read.join(" "));
   fs.rmSync(ws, { recursive: true, force: true });
 }
 
