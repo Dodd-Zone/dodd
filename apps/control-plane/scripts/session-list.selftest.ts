@@ -437,7 +437,7 @@ async function foundByName() {
 
   forgetSessions();
   // Before the index has read anything: the names come from the list itself.
-  fs.rmSync(path.join(workspace, ".dodd", "cache", "sessions-index"), { recursive: true, force: true });
+  fs.rmSync(path.join(workspace, ".dodd", "cache", "sessions-index"), { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   assert.deepEqual(await find("curlew"), [n(1)], "a name is found before the index is built");
   await indexed();
 
