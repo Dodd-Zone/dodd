@@ -136,6 +136,8 @@ export interface IndexFacts {
   /** The number of matching messages; undefined: none. */
   matches(key: string): number | undefined;
   excerpt(key: string): string | null;
+  /** Every word is in the session's name. */
+  named?(key: string): boolean;
 }
 export const NO_INDEX: IndexFacts = { done: () => false, activeMs: () => null, matches: () => undefined, excerpt: () => null };
 
@@ -163,7 +165,7 @@ export function buildSessionList(found: FoundSession[], query: SessionListQuery,
     && (!query.where?.length || query.where.includes(s.where))
     && (!query.project?.length || query.project.includes(s.project ?? "none"))
     && (!query.status || live(s) === (query.status === "active")));
-  const hits = searching ? shown.filter((s) => index.matches(s.key) || s.children.some((c) => index.matches(c.key))) : shown;
+  const hits = searching ? shown.filter((s) => index.named?.(s.key) || index.matches(s.key) || s.children.some((c) => index.matches(c.key))) : shown;
   const ordered = [...hits].sort((a, b) => compare(placeOf(a), placeOf(b)));
   const cursor = query.before ? readCursor(query.before) : null;
   const rest = cursor ? ordered.filter((s) => compare(cursor, placeOf(s)) < 0) : ordered;
