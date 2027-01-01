@@ -75,6 +75,8 @@ const OLD = 'changelog/unreleased/2026-12-01-old.md';
 try {
   git('init', '-q', '-b', 'stage');
   for (const f of ['changelog-check.mjs', 'lib/changelog.mjs', 'lib/changelog-fragments.mjs', 'lib/release-notes.mjs']) put(`ops/scripts/${f}`, fs.readFileSync(path.join(here, f), 'utf8'));
+  const paths = 'packages/core-lib/src/program-paths.mjs';
+  put(paths, fs.readFileSync(path.join(here, '../..', paths), 'utf8'));
   put('CHANGELOG.md', CHANGELOG);
   put('changelog/unreleased/README.md', '# Fragments\n');
   put(OLD, frag('Added', '"An older change."'));

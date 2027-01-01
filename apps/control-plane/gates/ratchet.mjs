@@ -3,6 +3,9 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { onlyFromPath } from '../../../packages/core-lib/src/program-paths.mjs';
+
+onlyFromPath(); // git and the like come from PATH, never from the folder this runs in
 
 const GATES = 'apps/control-plane/gates';
 const KNOWN_BUGS = 'apps/control-plane/e2e/known-bugs.json';

@@ -18,6 +18,9 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { auditPage, freePort, launchBrowser, VIEWPORTS, waitForHealth } from "./acceptance-runner.mjs";
 import { projectHubFixture } from "./lib/project-hub-fixture.mjs";
+import { onlyFromPath } from "../../packages/core-lib/src/program-paths.mjs";
+
+onlyFromPath(); // git and the like come from PATH, never from the folder this runs in
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const APP = path.join(CORE, "apps", "control-plane");

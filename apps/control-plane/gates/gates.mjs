@@ -12,6 +12,9 @@ import { ESLint } from 'eslint';
 import stylelint from 'stylelint';
 import { colouredEdges, inlineEdges } from './edges.mjs';
 import { ratchet, resolveBase } from './ratchet.mjs';
+import { onlyFromPath } from '../../../packages/core-lib/src/program-paths.mjs';
+
+onlyFromPath(); // git and the like come from PATH, never from the folder this runs in
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, '../../..');

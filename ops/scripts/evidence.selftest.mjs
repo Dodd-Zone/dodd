@@ -315,6 +315,22 @@ export function selftest({ SELF, OPEN, CLOSE, quoteArg }) {
         expect(`.cmd with ${label} is refused, never run (exit 2)`, r.status === 2 && r.stderr.includes('cmd.exe'), `exit ${r.status} ${r.stderr}`);
       }
     }
+    if (process.platform === 'win32') {
+      // As on a machine whose owner did not set it: git is the installed one, also where the folder holds a program of that name.
+      const ONLY = 'NoDefaultCurrentDirectoryInExePath';
+      const open = Object.fromEntries(Object.entries(baseEnv).filter(([k]) => k.toUpperCase() !== ONLY.toUpperCase()));
+      const start = (args, cwd, extra) => spawnSync(process.execPath, args, { cwd, encoding: 'utf8', env: { ...open, ...extra } });
+      const own = fixture('own-git');
+      fs.copyFileSync(path.join(process.env.SystemRoot, 'System32', 'whoami.exe'), path.join(own.dir, 'git.exe'));
+      const plain = start(['-e', "process.stdout.write(require('child_process').spawnSync('git', ['--version'], { encoding: 'utf8' }).stdout)"], own.dir);
+      expect('the stand-in works: plain Node starts the git of the folder', !plain.stdout.startsWith('git version'), plain.stdout);
+      const last = () => JSON.parse(fs.readFileSync(path.join(own.dir, '.evidence', 'checks.jsonl'), 'utf8').trim().split('\n').pop());
+      const says = (want) => ['run', '--', 'node', '-e', `process.exit((process.env.${ONLY} ?? 'none') === '${want}' ? 0 : 9)`];
+      const without = start([SELF, ...says('none')], own.dir);
+      expect('run records the head with the installed git, not with a program of the folder', last().head === own.head, JSON.stringify(last()));
+      expect('the recorded command gets the environment it has without this script', without.status === 0, `exit ${without.status}`);
+      expect("a person's own setting stays", start([SELF, ...says('1')], own.dir, { [ONLY]: '1' }).status === 0);
+    }
     const bs = node(['run', '--', 'node', '-e', 'process.exit(process.argv[1] === "C:\\\\a b\\\\" && process.argv[2] === "next" ? 0 : 9)', 'C:\\a b\\', 'next'], f.dir);
     expect('a real executable keeps a trailing-backslash argument intact', bs.status === 0, `exit ${bs.status} ${bs.stderr}`);
 

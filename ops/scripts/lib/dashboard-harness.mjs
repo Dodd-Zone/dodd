@@ -8,6 +8,9 @@ import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { onlyFromPath } from "../../../packages/core-lib/src/program-paths.mjs";
+
+onlyFromPath(); // git and the like come from PATH, never from the folder this runs in
 
 /** The dashboard's own ports: a test must never listen on or call these. */
 export const RESERVED = (port) => port >= 38472 && port <= 38475;
