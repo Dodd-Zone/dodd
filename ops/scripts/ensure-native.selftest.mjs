@@ -92,8 +92,17 @@ try {
   const abi = process.versions.modules;
   const asked = [];
   let served;
+  // What the server does instead of sending the file, one entry for each question, and "" afterwards.
+  let faults = [];
   // "/" is another program on this computer that looks at each new local server, not the fetch.
-  maker = http.createServer((req, res) => { if (req.url !== "/") asked.push(req.url); res.writeHead(served ? 200 : 404).end(served); });
+  maker = http.createServer((req, res) => {
+    const fault = req.url === "/" ? "" : faults.shift() ?? "";
+    if (req.url !== "/") asked.push(req.url);
+    if (typeof fault === "number") return res.writeHead(fault).end();
+    if (!fault) return res.writeHead(served ? 200 : 404).end(served);
+    res.writeHead(200, { "content-length": served.length });
+    res.write(served.subarray(0, served.length >> 1), () => { if (fault === "break") setTimeout(() => res.destroy(), 100); });
+  });
   maker.listen(0, "127.0.0.1");
   await once(maker, "listening");
   async function installed(tag, { words = "new", known = true } = {}) {
@@ -115,6 +124,7 @@ try {
     const file = `better-sqlite3-v9.9.9-node-v${abi}-${process.platform}${libc}-${process.arch}.tar.gz`;
     put("ops/scripts/lib/native-sums.mjs", `export const NATIVE_SUMS = ${JSON.stringify({ [known ? file : "another.tar.gz"]: sha256File(tar) })};`);
     asked.length = 0;
+    faults = [];
     const run = async (more = {}) => {
       const child = spawn(process.execPath, [path.join(core, "ops/scripts/ensure-native.mjs")], { windowsHide: true, env: { ...process.env, npm_config_cache: path.join(core, "cache"), npm_config_better_sqlite3_binary_host: `http://127.0.0.1:${maker.address().port}`, ...more } });
       let said = "";
@@ -219,6 +229,7 @@ try {
     const { status, said } = await it.run({ TEMP: gone, TMP: gone, TMPDIR: gone });
     assert.equal(status, 1);
     assert.match(said, /the folder for temporary files can't be used: .*gone.*Nothing was changed/);
+    assert.doesNotMatch(said, /Fetching the SQLite file/, "update.mjs takes that line for the begin of a download");
     assert.doesNotMatch(said, /\n\s+at /);
     assert.deepEqual([it.now(), asked], ["first repair", []]);
   });
@@ -228,7 +239,99 @@ try {
     served = null;
     const { status, said } = await it.run();
     assert.equal(status, 1);
-    assert.match(said, /could not be fetched.* set HTTPS_PROXY/);
+    assert.match(said, /could not be fetched: the server answered 404\.[^]* set HTTPS_PROXY/);
+    assert.equal(it.now(), "first repair");
+  });
+
+  const cached = (it) => {
+    const folder = path.join(it.core, "cache/_prebuilds");
+    return fs.existsSync(folder) ? fs.readdirSync(folder) : []; // made only when a server sends a file
+  };
+
+  await check("a server error and a broken download are tried again, and the third try is the last", async () => {
+    const it = await installed("flaky");
+    faults = [500, "break"];
+    const { status, said } = await it.run();
+    assert.equal(status, 0, said);
+    assert.match(said, /the server answered 500\.[^]*trying again in 1 s \(try 2 of 3\)[^]*could not be fetched: the download stopped before its end\.[^]*trying again in 3 s \(try 3 of 3\)/);
+    assert.deepEqual([it.now(), asked.length, cached(it).length], ["new", 3, 1]);
+  });
+
+  await check("after three tries it gives up, says so, and leaves nothing behind", async () => {
+    const it = await installed("down");
+    faults = [503, 503, 503, 503];
+    const { status, said } = await it.run();
+    assert.equal(status, 1);
+    assert.match(said, /gave up after 3 tries and \d+ s\..* set HTTPS_PROXY/);
+    assert.deepEqual([it.now(), asked.length, cached(it)], ["first repair", 3, []]);
+  });
+
+  await check("a file that is not there for a moment is asked for once more", async () => {
+    const it = await installed("moment");
+    faults = [404];
+    const { status, said } = await it.run();
+    assert.equal(status, 0, said);
+    assert.match(said, /the server answered 404\.[^]*trying once more in 1 s\./);
+    assert.deepEqual([it.now(), asked.length, cached(it).length], ["new", 2, 1]);
+  });
+
+  await check("a file that stays away is asked for twice, and a refusal or another file once", async () => {
+    const it = await installed("stays-away");
+    faults = [404, 404, 404];
+    const gone = await it.run();
+    assert.equal(gone.status, 1);
+    assert.match(gone.said, /gave up after 2 tries and \d+ s\..* set HTTPS_PROXY/);
+    assert.equal(asked.length, 2);
+    faults = [404, 500, 500]; // another failure after a 404 doesn't begin a new round
+    asked.length = 0;
+    assert.equal((await it.run()).status, 1);
+    assert.equal(asked.length, 2);
+    faults = [403];
+    asked.length = 0;
+    const no = await it.run();
+    assert.equal(no.status, 1);
+    assert.match(no.said, /the server answered 403\..* set HTTPS_PROXY/);
+    assert.equal(asked.length, 1);
+    faults = [];
+    served = Buffer.concat([served, Buffer.from("more")]);
+    asked.length = 0;
+    const other = await it.run();
+    assert.equal(other.status, 1);
+    assert.match(other.said, /is not the file that this version of Dodd knows/);
+    assert.deepEqual([it.now(), asked.length, cached(it)], ["first repair", 1, []]);
+  });
+
+  await check("a download that never ends is given up, and its part of the file is deleted", async () => {
+    const it = await installed("endless");
+    faults = ["hold", "hold", "hold"];
+    // The limit of a whole try, the only timer of more than a minute, comes after a second here.
+    const soon = `const real = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms > 60000 ? 1000 : ms, ...a);`;
+    const { status, said } = await it.run({ NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(soon)}` });
+    assert.equal(status, 1, said);
+    assert.match(said, /no complete file after \d+ seconds[^]*gave up after 3 tries/);
+    assert.deepEqual([it.now(), asked.length, cached(it)], ["first repair", 3, []]);
+  });
+
+  await check("a download that takes the whole time names the limit and the next step", async () => {
+    const it = await installed("limit");
+    faults = ["hold"];
+    // As above, and the time of the whole goes 200 times as fast.
+    const soon = `const real = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, ms > 60000 ? 1000 : ms, ...a); const now = Date.now, began = now(); if (process.argv[2] !== "--fetch") Date.now = () => began + (now() - began) * 200;`;
+    const { status, said } = await it.run({ NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(soon)}` });
+    assert.equal(status, 1, said);
+    assert.match(said, /gave up after 1 try and \d+ s \(the limit is 120 s\)\. Try again later or on a faster connection\. /);
+  });
+
+  await check("a try that can't end by itself is ended", async () => {
+    const it = await installed("stuck");
+    faults = [500, 500, 500];
+    // A name lookup that hangs holds process.exit() back. The time after which a try is ended is short here.
+    const stuck = `import cp from "node:child_process"; import { syncBuiltinESMExports } from "node:module"; const exit = process.exit; if (process.argv[2] === "--fetch") process.exit = (code) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15000); exit.call(process, code); }; const real = cp.execFileSync; cp.execFileSync = (f, a, o) => real(f, a, { ...o, timeout: o.timeout && 3000 }); syncBuiltinESMExports();`;
+    const began = Date.now();
+    const { status, said } = await it.run({ NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(stuck)}` });
+    assert.equal(status, 1, said);
+    assert.match(said, /gave up after 3 tries/);
+    assert.ok(Date.now() - began < 28000, said);
     assert.equal(it.now(), "first repair");
   });
 

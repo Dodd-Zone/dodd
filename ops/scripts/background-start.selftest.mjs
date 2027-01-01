@@ -449,6 +449,12 @@ const adapterFixture = `import fs from 'node:fs'; import path from 'node:path'; 
   }
   if (verb !== 'start') throw new Error('Unknown adapter action.');
   console.log('adapter start, mode ' + mode);
+  if (mode === 'no-sqlite') {
+    console.log('[ensure-native] better-sqlite3 cannot load on this Node runtime; fetching its prebuilt binary.');
+    for (let i = 0; i < 20; i++) console.log('a line of another program'); // the start gives only the last 20 lines
+    console.error('[ensure-native] x.tar.gz could not be fetched: the download stopped before its end.\\n[ensure-native] gave up after 3 tries and 50 s.\\n[ensure-native] better-sqlite3 still does not load. You can build it from source in');
+    process.exit(1);
+  }
   if (mode === 'fail') { console.error('the fixture build is missing'); process.exit(3); }
   const start = (...a) => spawn(process.execPath, a, { cwd: ws, env: { ...process.env, DODD_HOME: ws, FIXTURE_PORT: port }, stdio: 'inherit', windowsHide: true });
   const helper = start('-e', 'setInterval(() => {}, 1000)');
@@ -575,6 +581,12 @@ async function adapter() {
   r = await restartOnly(CORE, ws, port);
   check('adapter: one that fails says so and names the output', r.status === 1 && r.state === 'failed' && /start --background ended with 3; its output is in /.test(r.output) && !liveBackground(ws) && !await listening(port) && await gone(again.rows) &&
     /the fixture build is missing/.test(fs.readFileSync(/its output is in (.*\.log)/.exec(r.output)[1], 'utf8')), r);
+  fs.rmSync(path.join(ws, 'mode'));
+  r = await run('start', '-d', ...at);
+
+  write(path.join(ws, 'mode'), 'no-sqlite');
+  r = await restartOnly(CORE, ws, port);
+  check("adapter: a background start that can't fetch SQLite's file: the restart names the reason", r.status === 1 && r.state === 'failed' && /without SQLite's program file: x\.tar\.gz could not be fetched: the download stopped before its end\. gave up after 3 tries and 50 s\. The output is in /.test(r.output) && !await listening(port), r);
   fs.rmSync(path.join(ws, 'mode'));
   r = await run('start', '-d', ...at);
 

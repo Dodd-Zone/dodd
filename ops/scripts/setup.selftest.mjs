@@ -738,8 +738,9 @@ process.exit(ok ? 0 : 3);\n`);
   fs.writeFileSync(path.join(art, 'dodd-release.json'), JSON.stringify({ files: [{ path: NATIVE, sha256: shipped }] }));
   const receiptFile = path.join(art, '.dodd-release-receipt.json');
   fs.writeFileSync(receiptFile, JSON.stringify({ schema: 'dodd.install-receipt/1', repaired: {} }));
-  const repairing = (file) => {
+  const repairing = (file, args, opts) => {
     if (path.basename(file) !== 'ensure-native.mjs') return { status: 1, stdout: '', stderr: '' };
+    assert.ok(!opts.capture, 'what it says while it downloads is shown as it comes');
     fs.writeFileSync(bin, 'rebuilt for node 26');
     return { status: 0, stdout: '', stderr: '' };
   };
@@ -752,6 +753,14 @@ process.exit(ok ? 0 : 3);\n`);
   const natFail = await runSetup(['--yes', '--no-start', '--org', nativeOrg], { home: path.join(tmp, 'home native'), core: art, runner: () => ({ status: 1, stdout: '', stderr: '' }) });
   assert.equal(natFail.code, 0, natFail.text);
   assert.match(natFail.text, /Native SQLite: better-sqlite3 does not load on Node .* yet; run node .*ensure-native\.mjs \(dodd start runs it too\)\./);
+  // Nor does it start the dashboard, which would fetch the same file again in silence.
+  const noBrowserWas = process.env.DODD_NO_BROWSER;
+  delete process.env.DODD_NO_BROWSER; // it holds for the whole process, whatever `env` says
+  const notStarted = await runSetup(['--yes', '--org', nativeOrg], { home: path.join(tmp, 'home native'), core: art, env: { ...cleanEnv(), DODD_NO_BROWSER: undefined }, runner: () => ({ status: 1, stdout: '', stderr: '' }) });
+  if (noBrowserWas !== undefined) process.env.DODD_NO_BROWSER = noBrowserWas;
+  assert.equal(notStarted.code, 1, notStarted.text);
+  assert.match(notStarted.text, /The dashboard was not started: it needs better-sqlite3/);
+  assert.ok(!notStarted.calls.some((c) => c.script === 'dodd.mjs'));
   // A source tree never runs it here (dodd start installs and repairs).
   assert.ok(!(await runSetup(['--yes', '--no-start', '--org', path.join(tmp, 'laid')], { home: path.join(tmp, 'home laid'), core: laid })).calls.some((c) => c.script === 'ensure-native.mjs'));
   step('an artifact core: setup repairs native SQLite for this Node and records it in the receipt; a failure only warns');
