@@ -50,6 +50,7 @@ export const RESERVED_PREFIXES: readonly string[];
 export function reserved(name: string): boolean;
 /** The variable that tells a run which names were taken out when Dodd started. */
 export const WITHHELD: string;
+export const OFF_FOR_WEB: string;
 export function holdsSecret(name: string, value?: string): boolean;
 export function programOf(command: string): string;
 export interface ChildEnvOptions {

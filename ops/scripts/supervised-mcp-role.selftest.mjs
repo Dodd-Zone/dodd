@@ -18,8 +18,10 @@ import { fileURLToPath } from "node:url";
 import { freePorts } from "./lib/free-port.mjs";
 import { childEnv, createSupervisor, httpJson, sleep } from "./lib/service-supervisor.mjs";
 import { mcpRole, standinRole, writeFixtureWorkspace } from "./lib/service-roles.mjs";
+import { startupEnvironments } from "./start-dashboard.mjs";
 import { DASHBOARD_PORT, mcpServiceFor, productionMcpPlan, productionRoles, startSupervised } from "./lib/supervised-start.mjs";
 import { isPidAlive } from "./pack-services.mjs";
+import { childEnv as programEnv, OFF_FOR_WEB, restartEnv } from "../../packages/core-lib/src/child-process.mjs";
 import { buildHealthReport, collectHealth } from "../../packages/core-lib/src/service-health.mjs";
 import { derivedMcpPort, mcpEnvironmentFor, mcpPortFor, mcpPortProblem, mcpBridgePortSentence, mcpPortSentence, parseMcpPort, plannedMcpPort, resolveMcpBridgePort, runsMcpServer } from "../../packages/core-lib/src/mcp-ports.mjs";
 
@@ -136,6 +138,45 @@ try {
   check("mcp plan: --http on its port for this workspace, tied to the launcher", mp.args.slice(1).join(" ") === `--http --port 41234 --ws ${ws} --parent-pid 4242` && on[1].port === 41234, mp.args.join(" "));
   check("mcp plan: the launcher's environment without bridge credentials, dashboard URL on the web port", mp.baseEnv === helperEnv && !("DODD_MCP_BRIDGE_TOKEN" in mp.baseEnv) && mp.env.DODD_DASHBOARD_URL === `http://127.0.0.1:${DASHBOARD_PORT}`);
   check("DODD_SCHEDULER=0 keeps MCP: web and mcp", productionRoles({ coreRoot: CORE, workspace: ws, dashboardEnv: { ...dashboardEnv, DODD_SCHEDULER: "0" }, helperEnv, mcp: { port: 41234 } }).map((r) => r.name).join() === "web,mcp");
+
+  // Update now and Restart: the web process's environment goes to the updater, which starts Dodd with it.
+  const start = (env) => {
+    const mcp = mcpServiceFor({ env, coreRoot: CORE, workspace: ws, port: DASHBOARD_PORT });
+    const roles = productionRoles({ coreRoot: CORE, workspace: ws, dashboardEnv: env, helperEnv: env, mcp });
+    const web = roles[0].build({});
+    // As the supervisor makes it (service-supervisor.mjs roleEnv).
+    return { roles: roles.map((r) => r.name).join(), web: programEnv({ env: { ...web.baseEnv, ...web.env }, inherited: web.baseEnv }).env };
+  };
+  const switches = (env) => ["DODD_SCHEDULER", "DODD_MCP_HTTP"].map((n) => env[n] ?? "-").join();
+  for (const [what, own, roles] of [
+    ["nothing turned off", {}, "web,mcp,scheduler"],
+    ["DODD_SCHEDULER=0", { DODD_SCHEDULER: "0" }, "web,mcp"],
+    ["DODD_MCP_HTTP=0", { DODD_MCP_HTTP: "0" }, "web,scheduler"],
+    ["both turned off", { DODD_SCHEDULER: "0", DODD_MCP_HTTP: "0" }, "web"],
+  ]) {
+    let env = { DODD_HOME: ws, PATH: "p", ...own };
+    const seen = [], handed = [];
+    for (let press = 0; press < 3; press++) {
+      const now = start(env);
+      seen.push(now.roles);
+      check(`${what}, start ${press + 1}: web itself runs no scheduler and no MCP server`, switches(now.web) === "0,0", switches(now.web));
+      env = restartEnv(ws, CORE, now.web);
+      handed.push(switches(env), switches(programEnv({ env: now.web, program: "claude", inherited: now.web }).env));
+    }
+    check(`${what}: the same roles after the button, and after a second time`, seen.every((r) => r === roles), seen.join(" | "));
+    check(`${what}: the updater, and a job or an agent that the dashboard starts, get only the owner's own`, handed.every((h) => h === switches(own)) && !(OFF_FOR_WEB in env), handed.join(" | "));
+  }
+  // A note that the shell holds is no note of this start: it hides nothing and turns nothing on.
+  for (const note of ["PATH,DODD_HOME,DODD_FIXTURE_NAME", "DODD_SCHEDULER,DODD_MCP_HTTP"]) {
+    const shell = { DODD_HOME: ws, PATH: "p", DODD_FIXTURE_NAME: "f", [OFF_FOR_WEB]: note };
+    const kept = (env) => env.PATH === "p" && env.DODD_HOME === ws && env.DODD_FIXTURE_NAME === "f";
+    check(`a shell's ${OFF_FOR_WEB}=${note} hides no other name from a program`, kept(programEnv({ env: shell }).env) && kept(restartEnv(ws, CORE, shell)));
+    const { dashboardEnv: env, helperEnv: helper } = startupEnvironments(shell);
+    const again = restartEnv(ws, CORE, start(env).web);
+    check(`a shell's ${OFF_FOR_WEB}=${note}: the scheduler and the MCP server come back after the button`, switches(again) === "-,-" && kept(again) && !(OFF_FOR_WEB in helper), switches(again));
+    const off = startupEnvironments({ ...shell, DODD_SCHEDULER: "0", DODD_MCP_HTTP: "0" }).dashboardEnv;
+    check(`a shell's ${OFF_FOR_WEB}=${note}: what the owner turned off stays off without the supervisor`, switches(programEnv({ env: off, inherited: shell }).env) === "0,0");
+  }
   let threw = false;
   try { mcpRole({ coreRoot: CORE, workspace: ws, port: 38474, dashboardPort: 41000 }); } catch { threw = true; }
   check("an isolated mcp role still refuses a reserved port", threw);

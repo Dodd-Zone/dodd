@@ -14,7 +14,7 @@
 // bring web up, falls back to the direct start: `pnpm run dev` with the
 // scheduler inside the dashboard, as before.
 
-import { andNames, childEnv, installedNeeds, settingsNotes, spawn, spawnSync, withWithheld } from "../../packages/core-lib/src/child-process.mjs";
+import { andNames, childEnv, installedNeeds, OFF_FOR_WEB, settingsNotes, spawn, spawnSync, withWithheld } from "../../packages/core-lib/src/child-process.mjs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -33,6 +33,7 @@ const dashboardRoot = path.join(coreRoot, "apps", "control-plane");
 
 export function startupEnvironments(source = process.env) {
   const env = { ...source };
+  delete env[OFF_FOR_WEB]; // a dashboard's own note: one that a shell holds says nothing about this start
   const credentials = takeMcpBridgeCredentials(env);
   return { helperEnv: withoutMcpBridgeCredentials(env), dashboardEnv: { ...env, ...credentials }, credentials };
 }
