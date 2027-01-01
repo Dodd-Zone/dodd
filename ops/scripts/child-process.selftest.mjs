@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFileSync as nodeExecFileSync, spawnSync as nodeSpawnSync } from 'node:child_process';
 import {
-  childEnv, execFile, execFileSync, holdsSecret, installedNeeds, moduleNeeds, packToolNeeds, programOf, restartEnv, spawn, spawnSync, wholeEnv, WITHHELD,
+  childEnv, execFile, execFileSync, holdsSecret, installedNeeds, moduleNeeds, OFF_FOR_WEB, packToolNeeds, programOf, restartEnv, spawn, spawnSync, wholeEnv, WITHHELD,
 } from '../../packages/core-lib/src/child-process.mjs';
 import { ghEnvFor } from '../../packages/core-lib/src/gh-accounts.mjs';
 import { ghActingTarget } from '../../packages/core-lib/src/outward-action.mjs';
@@ -176,6 +176,7 @@ try {
   }
   check('web keeps the bridge credentials, the scheduler does not get them', role('web').has('DODD_MCP_BRIDGE_TOKEN') && !role('scheduler').has('DODD_MCP_BRIDGE_TOKEN'));
   check("mcp: the names of packs with tools, no job's", role('mcp').has('DELTA_TOKEN') && !['ALPHA_LOGIN_SECRET', 'BETA_KEY', 'STRAY_API_TOKEN', 'ANTHROPIC_API_KEY'].some((n) => role('mcp').has(n)));
+  check('web alone learns which switches the supervisor turned off for it', role('web').has(OFF_FOR_WEB) && role('web').has('DODD_SCHEDULER') && !['scheduler', 'mcp'].some((n) => role(n).has(OFF_FOR_WEB) || role(n).has('DODD_SCHEDULER')));
   const log = fs.readdirSync(path.join(ws, '.dodd', 'logs')).map((f) => fs.readFileSync(path.join(ws, '.dodd', 'logs', f), 'utf8')).join('\n');
   check("the role's log names it, without a value", /not handed to scheduler.*STRAY_API_TOKEN/.test(log) && !log.includes('made-up'), log.slice(0, 400));
   check('packToolNeeds and installedNeeds agree with that', packToolNeeds(ws, ROOT).names.join() === 'DELTA_TOKEN' && !installedNeeds(ws, ROOT).names.includes('STRAY_API_TOKEN') && !installedNeeds(ws, ROOT).why.length);

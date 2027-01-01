@@ -29,6 +29,13 @@ import { asWithoutDodd, onlyFromPath } from "./program-paths.mjs";
 export { andNames, holdsSecret, installedNeeds, moduleNeeds, packToolNeeds, reserved, RESERVED_PREFIXES } from "./child-needs.mjs";
 /** Set for the dashboard and the scheduler: the names that were taken out when Dodd started, for a run's log. */
 export const WITHHELD = "DODD_WITHHELD_NAMES";
+/**
+ * Set for the dashboard: the switches that the supervisor turned off for it alone, because their work is a process of its own.
+ * What the dashboard starts gets neither them nor this list, so a Dodd that is started that way runs everything again.
+ */
+export const OFF_FOR_WEB = "DODD_OFF_FOR_WEB";
+/** The only names that count in it: whatever else a shell put there hides nothing. */
+const WEB_SWITCHES = ["DODD_SCHEDULER", "DODD_MCP_HTTP"];
 
 // Windows reads it from the process that starts the program, so it has to stand here and not only in the child's environment.
 onlyFromPath();
@@ -63,11 +70,13 @@ export function childEnv({ env = process.env, program = "", needs = [], secret =
   const needed = upper(given.names);
   const listed = upper(secret);
   const programs = (program === "dodd" ? DODD_SCRIPT : [program]).filter((p) => Object.hasOwn(TOOLS, p));
+  const forWeb = new Set([OFF_FOR_WEB, ...(env[OFF_FOR_WEB] ?? "").split(",").filter((name) => WEB_SWITCHES.includes(name))]);
   const out = {};
   const doubtful = [];
   for (const [name, value] of Object.entries(env)) {
     if (value === undefined) continue;
     const key = name.toUpperCase();
+    if (forWeb.has(key) && !(own && own[key] !== value)) continue;
     const free = needed.has(key) || !((listed.has(key) && !ORDINARY.test(key)) || holdsSecret(name, value))
       || (own && !BRIDGE.test(key) && own[key] !== value);
     if (free) out[name] = value;

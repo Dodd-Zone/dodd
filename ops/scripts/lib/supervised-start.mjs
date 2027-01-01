@@ -32,7 +32,7 @@ import path from "node:path";
 import { LOOPBACK_HOST, createSupervisor } from "./service-supervisor.mjs";
 import { mcpRole, packServiceRole, probeWebHealth, schedulerRole } from "./service-roles.mjs";
 import { isManagedMcpPort, mcpPortFor, runsMcpServer } from "../../../packages/core-lib/src/mcp-ports.mjs";
-import { andNames, installedNeeds } from "../../../packages/core-lib/src/child-process.mjs";
+import { andNames, installedNeeds, OFF_FOR_WEB } from "../../../packages/core-lib/src/child-process.mjs";
 import { discoverServices } from "../pack-services.mjs";
 import { coreDist } from "../../../packages/core-lib/src/core-dist.mjs";
 import { dashboardEnvironment } from './launch-port.mjs';
@@ -94,6 +94,10 @@ export function productionRoles({ coreRoot, workspace, dashboardEnv, helperEnv, 
     const command = webCommand ?? nextWebCommand(dashboard, dashboardEnvironment(dashboardEnv, port, dist), port, dist);
     return { ...command, args: [...WEB_END.args, ...command.args] };
   };
+  // The scheduler (and the MCP server, once the supervisor owns it) is its own role; the dashboard keeps its bridge.
+  const off = ["DODD_SCHEDULER", ...(mcp ? ["DODD_MCP_HTTP"] : [])];
+  // Those that the owner did not turn off themselves: they are for this process only.
+  const offForWeb = off.filter((name) => dashboardEnv[name] !== "0").join(",");
   const web = {
     name: "web",
     kind: "web",
@@ -105,8 +109,7 @@ export function productionRoles({ coreRoot, workspace, dashboardEnv, helperEnv, 
       ...started(),
       baseEnv: dashboardEnv,
       needs: () => andNames(installedNeeds(workspace, coreRoot, { env: dashboardEnv }), BRIDGE_NAMES),
-      // The scheduler (and the MCP server, once the supervisor owns it) is its own role; the dashboard keeps its bridge.
-      env: { ...dashboardEnvironment(dashboardEnv, port, dist), DODD_HOME: workspace, DODD_SCHEDULER: "0", ...(mcp ? { DODD_MCP_HTTP: "0" } : {}), ...WEB_END.env },
+      env: { ...dashboardEnvironment(dashboardEnv, port, dist), DODD_HOME: workspace, ...Object.fromEntries(off.map((name) => [name, "0"])), [OFF_FOR_WEB]: offForWeb, ...WEB_END.env },
     }),
     probe: () => probeWebHealth(port),
   };
