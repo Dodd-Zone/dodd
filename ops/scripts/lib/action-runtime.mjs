@@ -44,11 +44,14 @@ export function runNode(file, args, env, options) {
   return run(process.execPath, [fs.realpathSync(file), ...args], { env: wholeEnv(env), ...options });
 }
 
+/** Whether something listens on 127.0.0.1:<port>. The system picks the local port of each connection, now and then the very
+ *  port that is asked. Where nothing listens, that connection reaches itself: no answer of anybody.
+ *  It is reset, not closed: a closed one keeps the port for a minute, and the dashboard that starts could not take it. */
 export function listening(port) {
   return new Promise(resolve => {
     const socket = net.connect(port, '127.0.0.1');
     socket.setTimeout(1000);
-    socket.once('connect', () => { socket.destroy(); resolve(true); });
+    socket.once('connect', () => { const itself = socket.localPort === socket.remotePort; if (itself) socket.resetAndDestroy(); else socket.destroy(); resolve(!itself); });
     socket.once('timeout', () => { socket.destroy(); resolve(false); });
     socket.once('error', () => resolve(false));
   });
