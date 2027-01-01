@@ -215,6 +215,44 @@ async function main() {
     put(STOP, { ...failed, why: "rights" });
     assert.equal(await push(), null, "also after one that failed");
     own("update-ref", "-m", "fetch origin: fast-forward", "refs/remotes/origin/main", "HEAD");
+    // The log of origin/main has whole seconds and the clock can be set back, so a record also says which line was on top.
+    const seen = () => spawnSync("git", ["reflog", "show", "--date=unix", "--format=%H %gd %gs", "-n", "1", "refs/remotes/origin/main"], { cwd: workspace, encoding: "utf8" }).stdout.trim();
+    const hand = (time: number) => {
+      own("commit", "-q", "--allow-empty", "-m", "More");
+      assert.equal(spawnSync("git", ["push", "-q", "origin", "main"], { cwd: workspace, env: { ...process.env, GIT_COMMITTER_DATE: `@${time} +0000` } }).status, 0);
+    };
+    const second = () => Math.floor(Date.now() / 1000);
+    const record = () => ({ ...stop, at: new Date().toISOString(), seen: seen() });
+    for (const [name, time] of [["in the same second", second()], ["after the clock was set back", second() - 86_400]] as const) {
+      put(STOP, record());
+      assert.deepEqual(await push(), stop, `nothing was pushed since the record (${name})`);
+      hand(time);
+      assert.equal(await push(), null, `a push by hand ${name}`);
+    }
+    hand(second() + 86_400);
+    put(STOP, record());
+    assert.deepEqual(await push(), stop, "a push from before the clock was set back");
+    put(STOP, { ...stop, at: ago(1), seen: "gone from the log" });
+    assert.equal(await push(), null, "a line that the log no longer has: the times decide");
+    // With log.showSignature Git checks the signature of each entry it lists, which for a long log takes longer than the page waits.
+    // Here the one check does: the program that stands for gpg takes 6 s.
+    const git = (args: string[], input?: string) => {
+      const made = spawnSync("git", args, { cwd: workspace, encoding: "utf8", input });
+      assert.equal(made.status, 0, made.stderr);
+      return made.stdout.trim();
+    };
+    const who = "t <fixture> 1 +0000";
+    const signed = git(["hash-object", "-t", "commit", "-w", "--stdin"], `tree ${git(["rev-parse", "HEAD^{tree}"])}\nparent ${git(["rev-parse", "HEAD"])}\nauthor ${who}\ncommitter ${who}\n`
+      + "gpgsig -----BEGIN PGP SIGNATURE-----\n c2ln\n -----END PGP SIGNATURE-----\n\nSigned\n");
+    put(STOP, record());
+    git(["update-ref", "refs/heads/main", signed]);
+    git(["push", "-q", "origin", "main"]);
+    put("slow-gpg", "#!/bin/sh\nsleep 6\n");
+    fs.chmodSync(at("slow-gpg"), 0o755);
+    git(["config", "gpg.program", at("slow-gpg").replaceAll("\\", "/")]);
+    git(["config", "log.showSignature", "true"]);
+    assert.equal(await push(), null, "a push by hand of a signed commit, with log.showSignature");
+    fs.rmSync(at("slow-gpg"));
     for (const made of [STOP, "remote.git", ".git"]) fs.rmSync(at(made), { recursive: true });
   });
 

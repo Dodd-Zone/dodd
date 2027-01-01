@@ -1448,6 +1448,76 @@ const LOGIN = ['mia', 'pa55' + 'phrase'].join(':');
   run(ws, ['--machine', '--push'], { LC_ALL: '', GIT_SSH_VARIANT: 'ssh', GIT_SSH_COMMAND: `echo "$LC_ALL" > '${seen('lc-fetch')}'; false` });
   check('failed: the fetch runs in the C locale', read('lc-fetch') === 'C', read('lc-fetch'));
 }
+
+// 19. A push made by hand is told from one before the record by its place in Git's log, which has only whole seconds, and not by the
+// clock. The dates of the pushes are given here.
+{
+  const { ws, remote } = setup();
+  const why = () => JSON.stringify(stop(ws)), file = 'content/tasks/T-0001-first.md';
+  const second = (ms = Date.now()) => Math.floor(ms / 1000);
+  const hand = (time) => {
+    const r = spawnSync('git', ['push', '-q', 'origin', 'main'], { cwd: ws, encoding: 'utf8', env: { ...process.env, GIT_COMMITTER_DATE: `@${time} +0000` } });
+    if (r.status !== 0) throw new Error(r.stderr);
+  };
+  const edit = (text) => put(path.join(ws, file), `${text}\n`);
+  const fail = () => {
+    g(ws, 'remote', 'set-url', 'origin', 'git://127.0.0.1:1/notes.git');
+    const r = run(ws, ['--machine', '--push']);
+    g(ws, 'remote', 'set-url', 'origin', remote);
+    if (r.status !== 0) throw new Error(r.out);
+  };
+  // A failure that lasts is shown, so the next one shows whether the first still counts.
+  const lasts = () => put(stopFile(ws), JSON.stringify({ ...stop(ws), since: new Date(Date.now() - 4 * 3_600_000).toISOString() }));
+  const counts = () => stop(ws)?.why === 'network';
+  const anew = () => Boolean(stop(ws)) && stop(ws).why === undefined;
+
+  edit('one'); fail(); fail(); lasts();
+  hand(second(Date.parse(stop(ws).at)));
+  edit('two'); fail();
+  check('order: two failures, then a push by hand in the same second: the count begins again', anew(), why());
+
+  edit('three'); hand(second()); edit('four'); fail(); lasts(); fail();
+  check('order: a push by hand, then a failure in the same second: the failure counts', counts(), why());
+
+  hand(second() - 86_400);
+  edit('five'); fail();
+  check('order: a push by hand after the clock was set back is still after the failure', anew(), why());
+
+  edit('six'); hand(second() + 86_400); edit('seven'); fail(); lasts(); fail();
+  check('order: a push from before the clock was set back is still before the failure', counts(), why());
+
+  // A record of an older version has no such place: the times decide, as before.
+  const older = (at) => put(stopFile(ws), JSON.stringify({ at: new Date(at).toISOString(), since: new Date(at - 4 * 3_600_000).toISOString(), why: 'network', files: [], more: 0, selection: [] }));
+  edit('eight'); older(Date.now() - 60_000); hand(second()); edit('nine'); fail();
+  check('order: a record without a place, and a push after its time: the count begins again', anew(), why());
+  older(Date.now() + 2_000); fail();
+  check('order: a record without a place, and no push after its time: the failure counts', counts(), why());
+  lasts(); put(stopFile(ws), JSON.stringify({ ...stop(ws), seen: 'gone from the log', at: new Date(Date.now() - 60_000).toISOString() }));
+  edit('ten'); hand(second()); edit('eleven'); fail();
+  check('order: a place that the log no longer has: the times decide', anew(), why());
+
+  edit('twelve');
+  g(ws, 'remote', 'set-url', 'origin', 'git://127.0.0.1:1/notes.git');
+  const both = await Promise.all([0, 1].map(() => runAsync(ws, ['--machine', '--push'])));
+  g(ws, 'remote', 'set-url', 'origin', remote);
+  check('order: two runs at the same time leave one whole record', both.every((r) => r.status === 0) && typeof stop(ws)?.since === 'string', both.map((r) => r.out).join('') + why());
+  lasts(); hand(second(Date.parse(stop(ws).at))); edit('thirteen'); fail();
+  check('order: ... and a push by hand after them is seen', anew(), why());
+
+  // With log.showSignature Git writes a line above each signed commit, here the same one for all. No key is needed for that.
+  g(ws, 'config', 'log.showSignature', 'true');
+  const signed = (subject) => {
+    const who = 't <t@example.org> 1 +0000';
+    const commit = `tree ${g(ws, 'rev-parse', 'HEAD^{tree}')}\nparent ${g(ws, 'rev-parse', 'HEAD')}\nauthor ${who}\ncommitter ${who}\n`
+      + `gpgsig -----BEGIN SSH SIGNATURE-----\n c2ln\n -----END SSH SIGNATURE-----\n\n${subject}\n`;
+    const made = spawnSync('git', ['hash-object', '-t', 'commit', '-w', '--stdin'], { cwd: ws, encoding: 'utf8', input: commit });
+    if (made.status !== 0) throw new Error(made.stderr);
+    g(ws, 'update-ref', 'refs/heads/main', made.stdout.trim());
+  };
+  signed('Signed'); hand(second()); edit('fourteen'); fail(); lasts(); fail();
+  signed('Signed again'); hand(second()); edit('fifteen'); fail();
+  check('order: signed commits with log.showSignature: a push by hand is seen', anew(), why());
+}
 }
 
 fs.rmSync(TMP, { recursive: true, force: true });

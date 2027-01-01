@@ -175,7 +175,7 @@ const plain = (name) => name.length <= 300 && !/\p{C}/u.test(name) && !scanText(
 function stopped(why, files = [], selection = roots) {
   if (!PUSH || DRY) return;
   const all = [...new Set(files)], names = all.filter(plain).slice(0, STOP_NAMES);
-  const record = { at: new Date().toISOString(), why, files: names, more: all.length - names.length, selection: selection.every(plain) ? selection : ['content', 'profiles'] };
+  const record = { at: new Date().toISOString(), seen: topOfPushLog(), why, files: names, more: all.length - names.length, selection: selection.every(plain) ? selection : ['content', 'profiles'] };
   try { writeFileAtomic(STOP, JSON.stringify(record) + '\n'); } catch { /* the notice is lost, not the refusal */ }
 }
 /** `sent`: something was pushed, or pushes are switched off. With nothing left to send, the stop is over only if this run looked at all that was stopped. */
@@ -197,20 +197,36 @@ function failed(why, checked = false) {
   try {
     let old = null;
     try { old = JSON.parse(fs.readFileSync(STOP, 'utf8')); } catch { /* none, or a damaged one */ }
-    if (!old || Number.isNaN(Date.parse(old.at)) || pushedByHand(Date.parse(old.at))) old = null;
+    if (!old || Number.isNaN(Date.parse(old.at)) || pushedByHand(old)) old = null;
     // One notice: a stop on purpose stays before a failure, and what somebody has to do before what can pass.
     if (typeof old?.why === 'string') {
       if (!FAILURES.includes(old.why) ? passing || !checked || !lookedAt(old) : passing && !PASSING.includes(old.why)) return;
     }
     const since = Date.parse(old?.since) <= now ? old.since : at;
     const shown = !passing || now - Date.parse(since) >= PASSING_MS;
-    writeFileAtomic(STOP, JSON.stringify({ at, since, ...(shown ? { why } : {}), files: [], more: 0, selection: [] }) + '\n');
+    writeFileAtomic(STOP, JSON.stringify({ at, seen: topOfPushLog(), since, ...(shown ? { why } : {}), files: [], more: 0, selection: [] }) + '\n');
   } catch { /* the notice is lost, not the run */ }
 }
-/** Git notes each push from this folder in the log of origin/main. The dashboard asks the same (lib/data/overview.ts). */
-function pushedByHand(after) {
-  const log = git(['reflog', 'show', '--date=unix', '--format=%gd %gs', '-n', '1000', 'refs/remotes/origin/main'], { allowFail: true });
-  return Number(/@\{(\d+)\} update by push$/m.exec(log.stdout ?? '')?.[1]) * 1000 > after;
+/** Git's log of origin/main, the newest line first. It notes each push from this folder. null: it couldn't be read.
+ *  Without `--no-show-signature` a user's `log.showSignature` puts lines about the signature between them, the same for many commits. */
+function pushLog(most) {
+  const log = git(['reflog', 'show', '--no-show-signature', '--date=unix', '--format=%H %gd %gs', '-n', String(most), 'refs/remotes/origin/main'], { allowFail: true });
+  return log.status === 0 ? log.stdout.split('\n').filter(Boolean) : null;
+}
+/** The record keeps this line: what is above it later came after the record. */
+function topOfPushLog() {
+  const log = pushLog(1);
+  return log ? log[0] ?? '' : undefined;
+}
+/** Was something pushed from this folder since the record was written? The log has whole seconds only and the clock can be set back,
+ *  so the line in the record decides. The times do for a record without one, or when the log has it no more. The dashboard asks the
+ *  same (lib/data/overview.ts). */
+function pushedByHand({ at, seen }) {
+  const log = pushLog(1000) ?? [];
+  const push = log.findIndex((l) => l.endsWith(' update by push'));
+  if (push < 0) return false;
+  const known = seen === '' ? log.length : log.indexOf(seen);
+  return known >= 0 ? push < known : Number(/@\{(\d+)\}/.exec(log[push])?.[1]) * 1000 > Date.parse(at);
 }
 
 // The job runs with --no-push once its push is switched off: then no push is coming that could end the notice.
