@@ -118,7 +118,7 @@ flow("providers.list", { server: "empty" }, async ({ page, phone, go }) => {
   }
   assert.equal(await rows(page).locator("a[href*='home=']").count(), 9, "each row opens its home");
   await page.getByText("Saved on this computer only. A home without the tool's session folder is listed, and nothing is read from it.").waitFor();
-  assert.match(await page.locator(".topbar [data-part='heading']").textContent(), /^SystemHomes checked (just now|\d+ min ago)$/);
+  assert.match(await page.locator(".topbar [data-part='heading']").textContent(), /^ProvidersHomes checked (just now|\d+ min ago)$/);
   assert.equal(await page.title(), "System · Providers · Dodd");
   assert.deepEqual(await page.locator(".canvas > .dodd-tabs a").allTextContents(), ["Jobs", "Versions and updates", "Providers", "Feedback"]);
   assert.equal(await recent(page).getByRole("link", { name: "Open Sessions" }).getAttribute("href"), "/sessions");
@@ -328,7 +328,7 @@ flow("providers.hanging-home", desktop, async ({ page }) => {
     const states = async () => (await shown(page))[0].rows.map((row) => row[4]);
     await page.goto(address, { waitUntil: "commit" });
     await eventually(async () => assert.deepEqual(await states(), [...claude, "Checking"], "the others are there first"));
-    assert.match(await page.locator(".topbar [data-part='heading']").textContent(), /^SystemHomes checked/);
+    assert.match(await page.locator(".topbar [data-part='heading']").textContent(), /^ProvidersHomes checked/);
     await expectAccessible(page);
     await eventually(async () => assert.deepEqual(await states(), [...claude, "Can't be read"]));
     assert.deepEqual((await shown(page))[0].rows.at(-1).slice(0, 4), ["dead/claude", "~/dead/claude", "", ""]);

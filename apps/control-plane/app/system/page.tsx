@@ -45,7 +45,7 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
     const reports = loadFeedbackPage();
     return (
       <>
-        <PageTitle title="System" sub={<PageUpdated view={reports} />} />
+        <PageTitle title="Feedback" sub={<PageUpdated view={reports} />} />
         <FeedbackList view={reports} />
       </>
     );
@@ -58,7 +58,7 @@ export default async function SystemPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <RecordTitle />
-      <PageTitle title="System" sub={<PageUpdated view={view} />} />
+      <PageTitle title="Jobs" sub={<PageUpdated view={view} />} />
       <JobsList view={view} />
       <Suspense><Health /></Suspense>
     </>

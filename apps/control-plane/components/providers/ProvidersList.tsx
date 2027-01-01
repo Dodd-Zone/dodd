@@ -322,7 +322,7 @@ export function ProvidersList({ view, expected = {} }: { view?: Loading<Provider
   if (arrived && !arrived.error && arrived.revision !== revision) setRevision(arrived.revision);
   return (
     <>
-      <PageTitle title="System" sub={<HomesChecked key="checked" at={checked} />} />
+      <PageTitle title="Providers" sub={<HomesChecked key="checked" at={checked} />} />
       {ready ? (
         <ListPage<ProvidersPage>
           view={arrived ?? undefined}

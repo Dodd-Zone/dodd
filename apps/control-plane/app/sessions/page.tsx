@@ -24,7 +24,7 @@ export default async function SessionsPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <RecordTitle />
-      <PageTitle title="Activity" />
+      <PageTitle title="Sessions" />
       <SessionsList view={loadSessionsPage(address.toString())} />
     </>
   );

@@ -140,6 +140,16 @@ flow("versions.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.deepEqual(calls, []);
 });
 
+// The longest name a tab has, where the bar is narrowest: the heading is read whole, and the line beside it makes room.
+flow("versions.heading", desktop, async ({ page, go }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
+  await openList(page, go, url());
+  await page.locator(".topbar p").filter({ hasText: /^Releases / }).waitFor();
+  const heading = page.locator(".topbar h1");
+  assert.equal(await heading.textContent(), "Versions and updates");
+  assert.deepEqual(await heading.evaluate((h) => [h.scrollWidth - h.clientWidth]), [0], "the heading is cut");
+});
+
 flow("versions.addresses", desktop, async ({ page, go }) => {
   await stop(page);
   const moved = [["/status", ""], ["/packs", ""], ["/packs/worktrees", "&pack=worktrees"], ["/packs?pack=worktrees", "&pack=worktrees"], ["/status?pack=core", "&pack=core"]];

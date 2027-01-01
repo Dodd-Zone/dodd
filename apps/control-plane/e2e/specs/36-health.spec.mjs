@@ -61,7 +61,7 @@ flow("health.list", { server: "empty" }, async ({ page, phone, go }) => {
   assert.equal(await rows(page).locator("a, button").count(), WRONG.length, "one row is one link");
   assert.equal(await rows(page).first().locator(".health-word").evaluate((e) => e.getBoundingClientRect().width > 10), phone, "a card says what its number counts");
   assert.equal(await page.title(), "Knowledge · Health · Dodd");
-  assert.equal(await page.locator(".topbar [data-part='heading']").textContent(), "Knowledge");
+  assert.equal(await page.locator(".topbar [data-part='heading']").textContent(), "Health");
   assert.equal(await page.locator(".canvas > .dodd-tabs a[aria-current='page']").textContent(), "Health");
   await expectAccessible(page);
   // A row is one target as a whole.

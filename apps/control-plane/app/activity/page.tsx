@@ -17,7 +17,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   if (moved !== null) redirect(moved ? `/activity?${moved}` : "/activity");
   return (
     <>
-      <PageTitle title="Activity" />
+      <PageTitle title="Feed" />
       <Feed view={loadFeedPage(address.toString())} />
     </>
   );

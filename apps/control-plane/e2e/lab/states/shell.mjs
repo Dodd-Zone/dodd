@@ -245,8 +245,8 @@ export const S12 = {
   write,
   states: {
     default: { act: leadsTo("/tasks"), expect: row(OTHER) },
-    "with-filter": { url: "/activity?days=30&area=decision", act: leadsTo("/activity?since=30d&type=review"), expect: (page) => page.getByRole("heading", { name: "Activity" }) },
+    "with-filter": { url: "/activity?days=30&area=decision", act: leadsTo("/activity?since=30d&type=review"), expect: (page) => page.getByRole("heading", { name: "Feed", level: 1 }) },
     "with-record": { url: `/?task=${MINE}`, act: leadsTo(`/tasks?task=${MINE}`), expect: (page) => panel(page).getByText("Confirm exponential backoff") },
-    "unknown-value": { url: "/pulse?status=nonsense", act: leadsTo("/system?status=nonsense"), expect: (page) => page.getByRole("heading", { name: "System" }) },
+    "unknown-value": { url: "/pulse?status=nonsense", act: leadsTo("/system?status=nonsense"), expect: (page) => page.getByRole("heading", { name: "Jobs", level: 1 }) },
   },
 };

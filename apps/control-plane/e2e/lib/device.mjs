@@ -10,6 +10,16 @@ export const LARGE = `:root { ${Object.entries(cssVariables).filter(([name]) => 
 /** A wide window at 400 % and at 300 % (WCAG 1.4.10 asks for the first). */
 export const LOW = [[320, 200], [320, 256], [427, 267]].map(([width, height]) => ({ width, height }));
 
+/** How well the edge of a control is seen (WCAG 1.4.11): its contrast with what is behind the control and with what fills it, the lower of the two. */
+export const edgeContrast = (locator) => locator.evaluate((e) => {
+  const luminance = (colour) => { const [r, g, b] = colour.match(/[\d.]+/g).map((n) => { const c = n / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const clear = (colour) => /^rgba\(.*, 0\)$/.test(colour);
+  const ground = (at) => { while (at && clear(getComputedStyle(at).backgroundColor)) at = at.parentElement; return at ? getComputedStyle(at).backgroundColor : "rgb(0, 0, 0)"; };
+  const edge = getComputedStyle(e).borderTopColor;
+  if (clear(edge)) return 1;
+  return Math.min(...[ground(e.parentElement), ground(e)].map((under) => { const [a, b] = [luminance(edge), luminance(under)]; return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); }));
+});
+
 /** How much of what has the focus can be seen: 1 is all of it. Read down its left side, a point per pixel. */
 export const focusSeen = (page) => page.evaluate(() => {
   const at = document.activeElement, box = at.getBoundingClientRect();

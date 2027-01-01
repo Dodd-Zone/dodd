@@ -165,7 +165,7 @@ const inboxCount = (page) => page.evaluate(() => document.querySelector('.canvas
 
 // Routes with a loading boundary. A route without one (/packs, a project, a roadmap, Sessions) sends its
 // frame together with its page, so there the frame also waits for the page's own work.
-for (const [route, title] of [["/", "Overview"], ["/inbox", "Work"], ["/system", "System"]]) {
+for (const [route, title] of [["/", "Overview"], ["/inbox", "Inbox"], ["/system", "Jobs"]]) {
   test(`the menu and the title of ${route} are sent before a slow counter source is asked`, async () => {
     const name = `frame${route.replaceAll("/", "-")}`;
     const server = await start(name, {}); // its own, so the first read below is the first page it renders
@@ -285,7 +285,7 @@ test("a slow counter holds back neither a click in the menu nor the content of t
     await hydrated(page, 30_000);
     assert.deepEqual(await counters(page), { rail: "", phoneTab: "", inbound: "" });
     await page.locator('.dodd-rail a[data-page="knowledge"]').click();
-    await page.locator(".topbar h1", { hasText: "Knowledge" }).waitFor({ timeout: 30_000 });
+    await page.locator(".topbar h1", { hasText: "Library" }).waitFor({ timeout: 30_000 });
     await page.locator('main a[href*="/library"]').first().waitFor({ timeout: 30_000 });
     assert.equal((await counters(page)).rail, "", "the next page is there while the counters are still on their way");
     assert.ok(notes("slow", "block git") > 0, "the counter source was asked and has not answered");

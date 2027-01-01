@@ -50,6 +50,8 @@ For changes to the dashboard. The parts are in the component library, `packages/
 
 - Dark only. Emerald is for what you can press and what is chosen. Coral, amber, emerald and blue mean blocked, attention, done and active, always with an icon and
   a word.
+- The heading is the page's name as on its tab, not the name of the section (Review is the exception). Search fields and filters have the edge `--dodd-color-outline`:
+  at least 3:1 on what is behind them.
 - Colours and sizes come from the tokens (`--dodd-*`). `gates/README.md` in the app lists the checks that stop new raw ones.
 - Fonts come with Dodd (SIL Open Font License); the page fetches nothing.
 - **The address holds the state:** an open record and the filters are in it, so a link and Back work. Use `lib/use-detail-param.ts` and `lib/filter-params.ts`.

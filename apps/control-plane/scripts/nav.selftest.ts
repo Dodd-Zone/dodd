@@ -26,10 +26,12 @@ import {
   destinationForKey,
   isTabPath,
   moreDestinations,
+  pageName,
   phoneTabs,
   resolveNav,
   type NavDestination,
 } from "../lib/nav";
+import { documentTitle } from "../lib/page-titles";
 
 let passed = 0;
 const failed: string[] = [];
@@ -148,7 +150,23 @@ check("paths land on their destination and page", () => {
   assert.equal(at("/api/health"), "");
 });
 
-check("tab paths are titled by their destination; pages under a tab are not", () => {
+check("a page is called what its tab is, and so is the title of the browser's tab", () => {
+  const { destinations } = resolveNav();
+  for (const dest of destinations) for (const page of dest.children) {
+    if (dest.id === "review") assert.equal(pageName(destinations, page.href), "Review", page.href);
+    else {
+      assert.equal(pageName(destinations, page.href), page.label, page.href);
+      const [path, query] = page.href.split("?");
+      assert.equal(documentTitle(path!, Object.fromEntries(new URLSearchParams(query))), `${dest.label} · ${page.label}`, page.href);
+    }
+  }
+  const name = (p: string) => pageName(destinations, p);
+  assert.deepEqual(["/", "/projects", "/projects/ATLAS", "/tasks/T-0008", "/library/item/a/README.md", "/packs/worktrees/list", "/review/lesson/x", "/api/health"].map(name),
+    ["Overview", "Projects", "Projects", "Tasks", "Library", "System", "Review", ""]);
+  assert.equal(pageName(resolveNav(["tasks"]).destinations, "/roadmaps"), "", "a page that the menu hides");
+});
+
+check("tab paths are a destination's tabs; pages under a tab are not", () => {
   const { destinations } = resolveNav();
   const dest = (p: string) => destinations.find((d) => d.id === activeDestinationId(destinations, p));
   for (const p of ["/", "/tasks", "/projects", "/library", "/library/lessons", "/activity", "/sessions", "/system", "/review"]) assert.ok(isTabPath(dest(p), p), p);

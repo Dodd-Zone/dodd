@@ -8,13 +8,12 @@
 // The title and context line belong to the page: its PageTitle moves into the bar's slot with a portal once it has
 // mounted. Until then (the server render, and the hydration render, which must
 // match it) the heading stays in the page, visually hidden, and the bar shows
-// the destination's name, so the HTML always has its h1 and the bar is never
+// the page's name (pageName in lib/nav.ts), so the HTML always has its h1 and the bar is never
 // empty. The move happens in a layout effect, before the browser paints.
 //
-// A page that is a destination's tab (/tasks, /library/lessons) is titled
-// with the destination (Work, Knowledge), as the frames draw it; the tab row
-// says which page it is. Any other page (/projects/ATLAS, /tasks/settings)
-// keeps its own title.
+// The title names the page: Tasks, Library, Feed, not the destination it belongs to. On a wide window
+// the tab row begins with the destination's name, so that the page's name doesn't stand twice, one right under the other.
+// Review is titled Review on both of its tabs.
 //
 // On a phone (760px and below; component sheet 0009, frames 0039 and 0040, app/styles/dodd-phone.css)
 // the bar is the page header: the mark, or Back on a detail page, and the title with its context
@@ -34,7 +33,7 @@ import { Trail, type Crumb } from "@/components/shell/Trail";
 import { useTruncatedTitle } from "@/components/shell/use-truncated-title";
 import { TabStrip } from "@/components/ui/TabStrip";
 import { goBack } from "@/lib/page-back";
-import { activeDestinationId, activePageId, isTabPath, type NavDestination } from "@/lib/nav";
+import { activeDestinationId, activePageId, isTabPath, pageName, type NavDestination } from "@/lib/nav";
 
 interface TopBarState {
   nav: NavDestination[];
@@ -57,11 +56,6 @@ export function TopBarProvider({ nav, children }: { nav: NavDestination[]; child
   return <TopBarCtx.Provider value={{ nav, slot, setSlot, over, setOver }}>{children}</TopBarCtx.Provider>;
 }
 
-/** The title a pathname shows before its page's heading arrives: the destination, or nothing. */
-export function fallbackTitle(nav: NavDestination[], pathname: string): string {
-  return nav.find((d) => d.id === activeDestinationId(nav, pathname))?.label ?? "";
-}
-
 export function TopBar({ title, onSearch, onCapture }: { title: string; onSearch: () => void; onCapture: () => void }) {
   const ctx = useContext(TopBarCtx);
   return (
@@ -70,7 +64,7 @@ export function TopBar({ title, onSearch, onCapture }: { title: string; onSearch
         <DoddMark size={28} />
         <span>Dōdd</span>
       </Link>
-      {/* The page's PageTitle lands here; empty, it shows the destination (CSS ::before). */}
+      {/* The page's PageTitle lands here; empty, it shows the name of the page (CSS ::before). */}
       <div data-part="slot" ref={ctx?.setSlot} data-fallback={title} />
       <div data-part="tools">
         {/* `tb-search` is only a name: ops/scripts/acceptance-runner.mjs opens the palette by it. */}
@@ -116,8 +110,8 @@ export function usePhoneBack(href: string | null, close: () => void) {
 
 /**
  * The page's title and context line, in the top bar. `inPage`: a record's page draws its title itself, however long
- * it is. The bar then ends its trail with it, and on a phone names the destination beside Back (frames 0054 and 0040). While a record lies
- * over that page, its title is covered and the destination is the first heading.
+ * it is. The bar then ends its trail with it, and on a phone names the page it belongs to beside Back (frames 0054 and 0040). While a record lies
+ * over that page, its title is covered and that name is the first heading.
  */
 export function PageTitle({ title, sub, trail = [], inPage = false }: { title: ReactNode; sub?: ReactNode; trail?: Crumb[]; inPage?: boolean }) {
   const ctx = useContext(TopBarCtx);
@@ -125,12 +119,10 @@ export function PageTitle({ title, sub, trail = [], inPage = false }: { title: R
   const [mounted, setMounted] = useState(false);
   useBeforePaint(() => setMounted(true), []);
   const pathname = usePathname() ?? "";
-  const nav = ctx?.nav ?? [];
-  const dest = nav.find((d) => d.id === activeDestinationId(nav, pathname));
-  const shown = dest?.children.length && isTabPath(dest, pathname) ? dest.label : title;
+  const place = pageName(ctx?.nav ?? [], pathname);
   const over = ctx?.over ?? null;
   const back = over ?? trail.at(-1);
-  const titleRef = useTruncatedTitle<HTMLHeadingElement>(typeof shown === "string" ? shown : "");
+  const titleRef = useTruncatedTitle<HTMLHeadingElement>(typeof title === "string" ? title : "");
   const subRef = useTruncatedTitle<HTMLParagraphElement>("");
   const heading = (
     <div data-part="heading">
@@ -141,7 +133,7 @@ export function PageTitle({ title, sub, trail = [], inPage = false }: { title: R
           <span>Back</span>
         </Link>
       ) : null}
-      {!inPage ? <h1 ref={titleRef}>{shown}</h1> : over ? <h1 data-part="place">{dest?.label}</h1> : <span data-part="place">{dest?.label}</span>}
+      {!inPage ? <h1 ref={titleRef}>{title}</h1> : over ? <h1 data-part="place">{place}</h1> : <span data-part="place">{place}</span>}
       {/* Under a record that lies over the list the line isn't seen, but goes on working: PageUpdated reads the page again every minute. */}
       {sub && over ? <div hidden>{sub}</div> : null}
       {sub && !over ? (
@@ -176,7 +168,7 @@ export function DestinationTabs({ nav, address, badges, atLeast, awaiting = [] }
   const current = activePageId(dest.children, address);
   // A page with a trail (/tasks/settings, /packs/<pack>) hides them: the trail, or Back on a phone, is its way out (dodd-topbar.css).
   return (
-    <TabStrip className="dodd-tabs" label={`${dest.label} pages`} current={current}>
+    <TabStrip className="dodd-tabs" label={`${dest.label} pages`} current={current} section={pageName(nav, address) === dest.label ? undefined : dest.label}>
       {dest.children.map((p) => {
         const n = badges[p.id];
         // While the count is on its way, a figure space: as wide as a digit, nothing to see or read.

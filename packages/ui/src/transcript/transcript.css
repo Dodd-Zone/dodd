@@ -30,14 +30,10 @@
   border-bottom: var(--_line);
   background: var(--dodd-color-sidebar);
 }
-/* The box around it all is the frame of the field too. */
-.dodd-transcript > [data-part='header'] > .dodd-search {
-  --dodd-focus-offset: calc(-1 * var(--dodd-focus-width));
-  flex: 1 1 200px;
-  min-height: calc(var(--dodd-size-control) + var(--dodd-space-md));
-  border-color: transparent;
-  background: none;
-}
+/* The field has an edge of its own, and room around it for its ring. */
+.dodd-transcript > [data-part='header'] > .dodd-search { --input-height: var(--dodd-size-control); flex: 1 1 200px; margin-block: calc(var(--dodd-space-md) / 2); margin-inline-start: calc(var(--dodd-space-md) / 2); }
+/* Nothing was sought: the field is as wide as the header. What says the count stays there, to be read out when it has one. */
+.dodd-transcript > [data-part='header'] > [data-part='hits']:has(> [data-part='count']:only-child:empty) { margin-inline-start: calc(-1 * var(--dodd-space-md)); }
 .dodd-transcript [data-part='hits'] { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--dodd-space-sm); min-width: 0; margin-inline-start: auto; }
 .dodd-transcript [data-part='count'] { display: inline-flex; min-width: 0; font: var(--_mono); white-space: pre; }
 .dodd-transcript [data-part='query'] { overflow: hidden; max-width: 24ch; text-overflow: ellipsis; }
@@ -128,13 +124,14 @@
 .dodd-transcript svg { flex: none; }
 
 @media (hover: hover) {
+  .dodd-transcript > [data-part='header'] > .dodd-search:not(:focus-within):hover { border-color: var(--dodd-color-text-secondary); }
   .dodd-transcript [data-part='fold']:hover { background: var(--dodd-color-raised); color: var(--dodd-color-text); }
   .dodd-transcript [data-part='link']:hover { color: var(--dodd-color-text); text-decoration: underline; }
 }
 @media (max-width: 760px), (pointer: coarse) {
   .dodd-transcript [data-part='fold'],
   .dodd-transcript [data-part='link'] { min-height: var(--dodd-size-control-phone); }
-  .dodd-transcript > [data-part='header'] > .dodd-search { min-height: var(--dodd-size-control-phone); }
+  .dodd-transcript > [data-part='header'] > .dodd-search { --input-height: var(--dodd-size-control-phone); }
 }
 @media (forced-colors: active) {
   .dodd-transcript mark[data-now] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
