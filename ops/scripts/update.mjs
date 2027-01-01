@@ -328,12 +328,15 @@ function stopMcp(list) {
   }).map((h) => h.pid);
 }
 
+/** As in lib/action-runtime.mjs: a connection that got the asked port as its own has only reached itself, and is reset so that the port is free at once. */
 const listening = (port) =>
   new Promise((resolve) => {
     const s = net.createConnection({ host: '127.0.0.1', port });
     s.once('connect', () => {
-      s.destroy();
-      resolve(true);
+      const itself = s.localPort === s.remotePort;
+      if (itself) s.resetAndDestroy();
+      else s.destroy();
+      resolve(!itself);
     });
     s.once('error', () => resolve(false));
   });

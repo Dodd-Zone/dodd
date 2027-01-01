@@ -10,7 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launchStrategy } from './lib/launch-strategy.mjs';
 import { adapterAction } from './adapter-action.mjs';
-import { available, hostTools, windowsConsoleLaunch } from './lib/action-runtime.mjs';
+import { available, hostTools, listening, windowsConsoleLaunch } from './lib/action-runtime.mjs';
 import { windowsPowerShell } from '../../packages/core-lib/src/program-paths.mjs';
 import { flipLink } from './lib/versions.mjs';
 import { freePort } from './lib/free-port.mjs';
@@ -1032,6 +1032,55 @@ if (process.platform === 'win32') {
   // Let both fixture dashboards (and their minimised windows) finish before the temp folder goes.
   for (let i = 0; i < 60 && fs.readdirSync(path.join(slowWs, '.dodd/updates')).length && await new Promise(r => { const c = net.connect(slowPort, '127.0.0.1'); c.once('connect', () => { c.destroy(); r(true); }); c.once('error', () => r(false)); }); i++) await new Promise(r => setTimeout(r, 250));
   await new Promise(r => setTimeout(r, 7000));
+}
+
+// "Does it listen?" must not take a connection that reached itself for a yes. The system makes one only now and then, so
+// here each connection to the port says that it is one (`ownPort`), whatever the system would do; no port is really used for it.
+{
+  const own = path.join(tmp, 'own-port.mjs');
+  write(own, [
+    "import net from 'node:net'; import { EventEmitter } from 'node:events'; import { syncBuiltinESMExports } from 'node:module'; import fs from 'node:fs';",
+    "export function ownPort(from = null) { // from: a file; until it is there, everything is as always",
+    "  const real = { connect: net.connect, createConnection: net.createConnection };",
+    "  net.connect = net.createConnection = (at, ...more) => { if (from && !fs.existsSync(from)) return real.connect(at, ...more); const port = Number(at.port ?? at);",
+    "    const s = Object.assign(new EventEmitter(), { localPort: port, remotePort: port, setTimeout() {}, resetAndDestroy() { ownPort.resets = (ownPort.resets ?? 0) + 1; }, destroy() { throw new Error('a connection to itself must be reset: closed, it keeps the port for a minute'); } }); setImmediate(() => s.emit('connect')); return s; };",
+    "  syncBuiltinESMExports();",
+    "  return () => { Object.assign(net, real); syncBuiltinESMExports(); };",
+    "}",
+    "if (process.env.DODD_FIXTURE_OWN_PORT) ownPort(process.env.DODD_FIXTURE_OWN_PORT);", ''].join('\n'));
+  const { ownPort } = await import(pathToFileURL(own).href);
+  const server = net.createServer((c) => c.end());
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  assert.equal(await listening(port), true, 'a real listener is found');
+  const back = ownPort();
+  try { assert.equal(await listening(port), false, 'a connection to itself is no listener'); assert.equal(ownPort.resets, 1, 'it is reset, so the port is free at once'); } finally { back(); }
+
+  // The updater: a start that ends without a dashboard, and then one whose dashboard listens.
+  const ownWs = path.join(tmp, 'own port workspace');
+  const ownCore = path.join(tmp, 'own port core');
+  write(path.join(ownWs, 'content', '.keep'), '');
+  write(path.join(ownCore, 'apps/control-plane/stop-running.mjs'), 'process.exitCode = 0;\n');
+  const bat = path.join(ownWs, process.platform === 'win32' ? 'start.bat' : 'start.sh');
+  const fake = path.join(tmp, 'own-port-dashboard.mjs');
+  write(fake, [
+    "import net from 'node:net'; import fs from 'node:fs';",
+    "if (process.env.DODD_FIXTURE_OWN_PORT) { fs.writeFileSync(process.env.DODD_FIXTURE_OWN_PORT, ''); process.exit(1); }",
+    "const srv = net.createServer((c) => c.end()); srv.once('error', () => process.exit(0));",
+    "srv.listen(Number(process.argv[process.argv.indexOf('--port') + 1]), '127.0.0.1', () => setTimeout(() => srv.close(() => process.exit(0)), 4000));", ''].join('\n'));
+  write(bat, process.platform === 'win32' ? `@echo off\r\n"${process.execPath}" "${fake}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`);
+  fs.chmodSync(bat, 0o755);
+  const freed = await freePort();
+  const restart = (more) => spawnSync(process.execPath, [path.join(root, 'ops/scripts/update.mjs'), '--ws', ownWs, '--core', ownCore, '--port', String(freed), '--restart-only'],
+    { cwd: tmp, encoding: 'utf8', timeout: 90000, env: { ...process.env, DODD_HOME: '', ...more } });
+  const none = restart({ DODD_UPDATE_START_WAIT_MS: '1000', DODD_FIXTURE_OWN_PORT: path.join(tmp, 'own port start ran'), NODE_OPTIONS: `--import=${pathToFileURL(own).href}` });
+  assert.equal(none.status, 1, none.stdout + none.stderr);
+  assert.match(none.stdout, /Restart failed: .*dashboard did not listen on port \d+/);
+  const good = restart({});
+  assert.equal(good.status, 0, good.stdout + good.stderr);
+  assert.match(good.stdout, /Restarted the dashboard on port \d+\./);
+  await new Promise((resolve) => server.close(resolve));
+  await new Promise(r => setTimeout(r, 5000)); // the fixture dashboard ends before its folder goes
 }
 
 console.log('dodd action selftest: plans, launchers, adapters, staging, updater build and credential isolation, and Windows console transport passed');
