@@ -60,7 +60,13 @@ try {
   await client.connect(ct);
   const call = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args });
 
-  const tools = (await client.listTools()).tools.map((t) => t.name).sort();
+  const listed = (await client.listTools()).tools;
+  const tools = listed.map((t) => t.name).sort();
+  // A lesson that came up again is only counted when a log says so: both texts an agent writes a log from ask for it.
+  const skill = readFileSync(new URL("../../../plugins/dodd/skills/session-summary/SKILL.md", import.meta.url), "utf8");
+  for (const [where, text] of [["session_log_write", listed.find((t) => t.name === "session_log_write")?.description ?? ""], ["the session-summary skill", skill]]) {
+    check(`${where} asks for recurrence-of when a shown lesson's mistake happened again`, /mistake that (a|one of the) shown lessons? already names[^\n]*happen(ed)? again[^\n]*recurrence-of/.test(text));
+  }
   const catalogFile = new URL("../../../ops/parity/capabilities.json", import.meta.url);
   const catalog = JSON.parse(readFileSync(catalogFile, "utf8"));
   const declaredTools: string[] = catalog.capabilities.filter((r: { kind: string }) => r.kind === "mcp-tool")

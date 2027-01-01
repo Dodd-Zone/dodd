@@ -154,16 +154,19 @@ try {
       input: JSON.stringify({ [harnesses[script]]: S1, cwd: wsO, source: "startup" }), encoding: "utf8", env: { ...process.env, DODD_HOME: wsO, DODD_PRESENCE: "0" } });
     return r.stdout;
   };
-  const OFF = `Dodd is off: nothing answers on port ${port}`;
-  check("a workspace whose dashboard never ran: no word about it", !said("lessons-hook.mjs").includes("Dodd is off"));
+  const OFF = `The Dodd dashboard is off (nothing answers on port ${port})`;
+  check("a workspace whose dashboard never ran: no word about it", !said("lessons-hook.mjs").includes("dashboard is off"));
   fs.mkdirSync(run, { recursive: true });
   fs.writeFileSync(path.join(run, "dashboard-owner.json"), JSON.stringify({ port }));
-  check("the dashboard's port answers: no word about it", !said("lessons-hook.mjs").includes("Dodd is off"));
+  check("the dashboard's port answers: no word about it", !said("lessons-hook.mjs").includes("dashboard is off"));
   await new Promise((resolve) => server.close(resolve));
   for (const script of Object.keys(harnesses)) {
     const out = said(script);
     check(`${script}: after a restart the session start says that Dodd is off, and the command`, out.includes(OFF) && out.includes(`dodd start --background --port ${port}`), out);
   }
+  // Only what the port check knows: Dodd's tools may work all the same, so the line says nothing about them.
+  const line = JSON.parse(said("lessons-hook.mjs")).hookSpecificOutput.additionalContext.split("\n").find((l) => l.includes(OFF));
+  check("the line says that the dashboard is off and how to start it, and nothing else", line === `${OFF}: tell the user once that \`dodd start --background --port ${port} --ws "${wsO}"\` starts it.`, line);
   fs.mkdirSync(path.join(stA, "run"), { recursive: true });
   fs.writeFileSync(path.join(stA, "run", "dashboard-owner.json"), JSON.stringify({ port }));
   const both = JSON.stringify(hook(wsA, "session-start", { session_id: S2, cwd: wt, source: "startup" }).out ?? "");
@@ -171,20 +174,20 @@ try {
   check("the command names the workspace", JSON.parse(said("lessons-hook.mjs")).hookSpecificOutput.additionalContext.includes(`--ws "${wsO}"`));
   const record = (fields) => fs.writeFileSync(path.join(run, "dashboard-owner.json"), JSON.stringify({ port, ...fields }));
   record({ owner: { pid: process.pid } });
-  check("the launcher runs and is still starting: no word about it", !said("lessons-hook.mjs").includes("Dodd is off"));
+  check("the launcher runs and is still starting: no word about it", !said("lessons-hook.mjs").includes("dashboard is off"));
   record({ workspace: "/somewhere/else" });
-  check("the record of another system (WSL, a shared folder): no word about it", !said("lessons-hook.mjs").includes("Dodd is off"));
+  check("the record of another system (WSL, a shared folder): no word about it", !said("lessons-hook.mjs").includes("dashboard is off"));
   record({});
   const other = net.createServer();
   const otherPort = await new Promise((resolve) => other.listen(0, "127.0.0.1", () => resolve(other.address().port)));
   fs.writeFileSync(path.join(run, "status.json"), JSON.stringify({ roles: { web: { port: otherPort } } }));
-  check("an old record, and the port of the last status answers: no word about it", !said("lessons-hook.mjs").includes("Dodd is off"));
+  check("an old record, and the port of the last status answers: no word about it", !said("lessons-hook.mjs").includes("dashboard is off"));
   await new Promise((resolve) => other.close(resolve));
   fs.rmSync(path.join(run, "dashboard-owner.json"));
   fs.writeFileSync(path.join(run, "status.json"), JSON.stringify({ roles: { web: { port } } }));
   check("after an ordinary shutdown the port comes from the last status", said("lessons-hook.mjs").includes(OFF));
   fs.writeFileSync(path.join(wsO, ".dodd", "staging.json"), "{}");
-  check("a staging copy: no word about it", !said("lessons-hook.mjs").includes("Dodd is off"));
+  check("a staging copy: no word about it", !said("lessons-hook.mjs").includes("dashboard is off"));
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
