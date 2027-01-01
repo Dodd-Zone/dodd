@@ -1066,6 +1066,14 @@ export function changesHanded(words) {
   const handed = new RegExp(String.raw`^(?:\$\{?(?:${["[@*\\d]", ...names].join("|")})\}?|\{?\})$`);
   return segmentsOf(text).some((step) => readingsOf(step).flat(2).some((inner) => takesHanded(inner, handed)));
 }
+/**
+ * A whole command that hands a list of `find` to a program which only shows its help or its version: `find . | xargs rm --help`.
+ * The option stands first, so the program ends before it looks at a name. Only these forms, written out to their end: a `find`
+ * of plain tests, one bar, `xargs` with `-0` or nothing, and `rm` or `mv` with the one option. With a word more, another option
+ * of `xargs`, a path before a name, an assignment or a second command it is judged as any other.
+ */
+const SHOWS_ONLY_RE = /^[ \t]*find(?:[ \t]+(?:!|-(?:name|iname|path|type|mindepth|maxdepth|mtime|not|print0?)|[-+]\d+|[\w./][\w./-]*|'[\w.*/][\w.*/-]*'|"[\w.*/][\w.*/-]*"))*[ \t]*\|[ \t]*xargs(?:[ \t]+-0)?[ \t]+(?:rm|mv)[ \t]+--(?:help|version)[ \t]*$/;
+export const showsOnly = (command) => command.length < 1000 && SHOWS_ONLY_RE.test(command);
 /** A path test of `find` that every file in the folder passes, once the folder itself is taken out. */
 const EVERY_PATH_RE = /^[*.\\/?]*$/;
 const STATE_PATH_RE = /(?:^|[*\/])\.dodd(?=\/|$)/g;

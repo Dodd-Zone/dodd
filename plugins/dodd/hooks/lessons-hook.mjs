@@ -68,7 +68,7 @@ import { evaluateGitGuard, needsGitGuard } from "./git-guard.mjs";
 import { REASON_MAX, TOO_LONG, askFileText, askText, blockText, callId, commitsLock, exactCommand, shown, withoutProse, wordsAt } from "./guard-answers.mjs";
 import { answerInTime, needsClock } from "./guard-clock.mjs";
 import { HOME_NAMES, changesSwitch, namesInstalled, programKind } from "./guard-program.mjs";
-import { FILTERS_RE, argumentsOf, behindFunction, changesHanded, codeArgs, codeDocs, codeWrites, findHands, grepLeaves, innerCommands, listsInside, namedWords, namesSet, onlyByAge, onlyTopFiles, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, quotesRead, readingsOf, takesHanded, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
+import { FILTERS_RE, argumentsOf, behindFunction, changesHanded, codeArgs, codeDocs, codeWrites, findHands, grepLeaves, innerCommands, listsInside, namedWords, namesSet, onlyByAge, onlyTopFiles, passesOn, patchFolder, patchedFiles, powershellForm, programName, readable, segmentsOf, showsOnly, quotesRead, readingsOf, takesHanded, withDocWords, withVariables, withoutDocs, withoutSaved, writtenWords } from "./guard-shell.mjs";
 import { readStdin } from "./hook-input.mjs";
 import { doddOffLine } from "./dodd-off.mjs";
 import { delegatedSession } from "./t3-delegation.mjs";
@@ -971,7 +971,7 @@ function* writtenReasons(call, command, textOnly, filled) {
     // In a folder that isn't known: `.dodd` itself, but not a copy of one that gets its place in another folder.
     return how !== "write" && !path.isAbsolute(p) && (!known || lost || !folders.length || ways.some((w) => !w.folders.length)) && (into ? /^(?:\.{1,2}[\\/]+)*\.dodd[\\/.]*$/i : STATE_END_RE).test(p) ? "folder" : "";
   };
-  const removesList = LIST_REMOVES_RE.test(text);
+  const removesList = !call.shows && LIST_REMOVES_RE.test(text);
   /** The state folder and a file in it, as a `find` lists them from the workspace and by the whole path. */
   const statePaths = [".", ws.replaceAll("\\", "/")].flatMap((at) => [`${at}/.dodd`, `${at}/.dodd/~`]);
   const patched = patchedFiles(command);
@@ -1085,7 +1085,7 @@ function* writtenReasons(call, command, textOnly, filled) {
           const kind = reached(word, STATE_END_RE.test(word) ? "gone" : "write", dots, false, true);
           if (kind) yield hit(kind, shown(step));
         }
-        if ((piped.length || finds.length) && (PIPE_REMOVES_RE.test(program) || changesHanded(words)) && !writes.some((w) => w.how === "gone" && !/^\{?\}$/.test(w.word))) {
+        if (!call.shows && (piped.length || finds.length) && (PIPE_REMOVES_RE.test(program) || changesHanded(words)) && !writes.some((w) => w.how === "gone" && !/^\{?\}$/.test(w.word))) {
           // `rm` without `-r` leaves folders alone, and `rmdir` takes only an empty one.
           const run = words.some((w) => /^(?:rm|rmdir|unlink|truncate|shred)$/.test(programName(w))) && !words.some((w) => /^-(?:[a-zA-Z]*[rR]|-recursive)/.test(w)) ? ["rm"] : ["rm", "-r"];
           for (const [word, how] of [...piped.map(([word, how]) => [word, fewer ? "write" : how]), ...finds.flatMap((find) => findHands(find, run))]) {
@@ -1761,6 +1761,8 @@ function checkCall(input, ws, cwd, env, lessons) {
   const tool = String(input.tool_name ?? "");
   const guarded = withoutProse(tool, input.tool_input);
   const call = { tool, input: guarded, ws, cwd, env: Object.fromEntries(["DODD_HARNESS", ...HOME_NAMES].map((name) => [name, env[name]])), long: isLong(tool, input.tool_input) };
+  // Said of the command as it was sent: a text made from it can look harmless where the command isn't.
+  call.shows = tool === "Bash" && showsOnly(toolInputText(input.tool_input));
   if (call.long) {
     const { ids, hits, more } = inWorker({ ...call, lessons, lessonInput: input.tool_input }, LONG_MS);
     return { matched: (ids ?? []).map((id) => lessons.find((l) => l.id === id)), builtin: hits.length || more ? { hits } : null };
