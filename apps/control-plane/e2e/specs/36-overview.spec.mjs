@@ -517,7 +517,8 @@ flow("overview.first-steps", { server: "empty" }, async ({ page, phone, go }) =>
   fs.mkdirSync(at(name, ".dodd"));
   fs.writeFileSync(at(name, "content", "missions", "general", "README.md"), "# General\n");
   fs.writeFileSync(at(name, "dodd.config.yaml"), "moduleRoots: []\n");
-  const server = await startDashboard({ app: APP, env: dashboardEnv({ home: at(name), dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...own } }) });
+  // The harness sets DODD_MCP_HTTP=0. Named here it counts as set by the supervisor, so First steps give the command.
+  const server = await startDashboard({ app: APP, env: dashboardEnv({ home: at(name), dist: ".next-e2e", extra: { DODD_WIDGET: "0", DODD_OFF_FOR_WEB: "DODD_MCP_HTTP", ...own } }) });
   const start = page.getByRole("region", { name: "First steps" });
   const states = () => start.getByRole("listitem").evaluateAll((all) => all.map((li) => li.querySelector(".dodd-status").textContent));
   const picture = (what) => process.env.DODD_E2E_PICTURE && page.screenshot({ path: path.join(process.env.DODD_E2E_PICTURE, `${what}-${phone ? 390 : 1440}.png`) });
