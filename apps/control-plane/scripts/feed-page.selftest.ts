@@ -32,8 +32,8 @@ process.on("exit", () => {
   }
 });
 
-/** The last day of 2026 as a change made now says it: with its year once that is over. */
-const LAST_DAY = new Date().getFullYear() === 2026 ? "31 Dec" : "31 Dec 2026";
+/** The last day of 2026 as a change made now says it: with its year once that is over, by the UTC time in the log. */
+const LAST_DAY = new Date().getUTCFullYear() === 2026 ? "31 Dec" : "31 Dec 2026";
 
 test("what the Feed page says", async (t) => {
   put("dodd.config.yaml", "moduleRoots: []\n");
