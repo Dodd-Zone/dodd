@@ -149,7 +149,8 @@ flow("sessions.search", { server: "empty" }, async ({ page, phone, go }) => {
 });
 
 flow("sessions.search-stopped", desktop, async ({ page, go }) => {
-  await go(`${many.base}/sessions?q=ledger`);
+  // No name holds the word: names are found without the index.
+  await go(`${many.base}/sessions?q=nothing-has-this`);
   const why = page.getByText("Searched 0 of 120 sessions. The search index can't be written.");
   await why.waitFor({ timeout: 30_000 });
   await page.getByText("Nothing found, but not every session could be searched").waitFor();

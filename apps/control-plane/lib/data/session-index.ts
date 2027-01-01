@@ -16,6 +16,7 @@ import path from "node:path";
 import { spawn } from "@dodd/core-lib/child-process";
 import type { DatabaseSync } from "node:sqlite";
 import { loadSqlite } from "@dodd/core-lib/scheduler-lease";
+import { maskSecrets } from "../mask-secrets.mjs";
 
 /** Raise it when an index built before must not be used any more: other tables, another rule of what counts
  *  as said, or another mask for secrets (the self-test notices a changed mask). It is then built again. */
@@ -65,6 +66,45 @@ const REASON = {
   failed: "The search index can't be written.",
   damaged: "The search index was damaged. It is being built again.",
 } as const;
+
+/** How the words of a name are told apart: as in the index of the messages (SCHEMA in scripts/sessions-index.cjs). */
+const NAME_WORDS = `CREATE VIRTUAL TABLE names USING fts5(name, prefix='1 2 3',
+  tokenize="unicode61 remove_diacritics 2 categories 'L* N* Co So'")`;
+
+// Masking is most of what a search by name costs, and a name is asked for again with every letter typed.
+const hidden = new Map<string, string>();
+const MOST_HIDDEN = 20_000;
+/** A name, masked as a message is before it is indexed. */
+function hiddenName(name: string): string {
+  let masked = hidden.get(name);
+  if (masked === undefined) {
+    if (hidden.size >= MOST_HIDDEN) hidden.clear();
+    hidden.set(name, (masked = maskSecrets(name.replaceAll("\0", " "))));
+  }
+  return masked;
+}
+
+/** The sessions whose name holds every word, by their key. A name can change while its transcript stays the same,
+ *  so it is taken from the list as it was just read: a table in memory, gone with the answer. Empty where this
+ *  Node can't search. */
+export function namedSessions(names: Iterable<[key: string, name: string]>, match: string): Set<string> {
+  const sqlite = loadSqlite();
+  if (!sqlite) return new Set();
+  const db = new sqlite.DatabaseSync(":memory:");
+  try {
+    db.exec(`${NAME_WORDS}; CREATE TABLE keys (no INTEGER PRIMARY KEY, key TEXT NOT NULL); BEGIN`);
+    const key = db.prepare("INSERT INTO keys (key) VALUES (?)");
+    const name = db.prepare("INSERT INTO names (rowid, name) VALUES (?, ?)");
+    for (const [of, called] of names) name.run(key.run(of).lastInsertRowid, hiddenName(called));
+    return new Set(db.prepare("SELECT k.key FROM names JOIN keys k ON k.no = names.rowid WHERE names MATCH ?").all(match).map((r) => String(r.key)));
+  } catch (error) {
+    // No full-text search in this Node: `reason` says so.
+    if (/no such module: fts5/i.test((error as Error).message)) return new Set();
+    throw error;
+  } finally {
+    db.close();
+  }
+}
 
 const RETRY_MS = 60_000;
 /** Another dashboard's builder is at work. */

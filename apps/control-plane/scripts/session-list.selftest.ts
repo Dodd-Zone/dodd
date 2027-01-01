@@ -392,6 +392,92 @@ async function nothingLost() {
   }
 }
 
+/** A name is a record of its own in a transcript, or a line in Codex's session_index.jsonl: no message, so the index of the messages never holds it. */
+async function foundByName() {
+  const { GET } = await import("../app/api/sessions/list/route");
+  const { forgetSessions } = await import("../lib/data/session-list");
+  const [home, codexHome] = ["named", "named-codex"].map(dir);
+  Object.assign(process.env, { CLAUDE_CONFIG_DIR: home, CODEX_HOME: codexHome });
+  const n = (i: number) => claudeId(700 + i);
+  const list = async (query: string): Promise<SessionList> => {
+    const res = await GET(new Request("http://localhost/api/sessions/list" + query));
+    assert.equal(res.status, 200);
+    return (await res.json()) as SessionList;
+  };
+  const ask = (typed: string) => list(`?by=all&q=${encodeURIComponent(typed)}`);
+  const find = async (typed: string) => (await ask(typed)).rows.map((r) => r.id.split(":")[1]).sort();
+  const indexed = async () => {
+    for (let i = 0; i < 200; i++) {
+      const { search } = await ask("anything");
+      if (search && !search.building && search.searched === search.of) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    assert.fail("the index is complete at some point");
+  };
+  const named = (name: string): Said => ({ m: 9, agent: "", record: { type: "custom-title", customTitle: name, message: undefined } });
+  const rename = (file: string, id: string, name: string) => {
+    fs.appendFileSync(file, lines([{ sessionId: id, type: "custom-title", customTitle: name }]));
+    forgetSessions();
+  };
+  const key = `ghp_${"a1B2".repeat(9)}`;
+  const long = `Osprey ${"very long name ".repeat(30)}finalword`;
+
+  const renamed = claude(home, n(1), [{ m: 1, me: "Please look at the first thing" }, named("Curlew plan"), { m: 10, agent: "Done." }]);
+  claude(home, n(2), [{ m: 2, me: "Sort the sandpiper pictures" }, named("Sort the sandpiper pictures")]);
+  claude(home, n(3), [{ m: 3, me: "A thing with a long name" }, named(long)]);
+  claude(home, n(4), [{ m: 4, me: "Other alphabets here" }, named("Чайка Նոր Տարի café 東京の鳥")]);
+  claude(home, n(5), [{ m: 5, me: "<command-name>/survey</command-name>" }, { m: 6, agent: "Nothing." }]);
+  claude(home, n(6), [{ m: 6, me: "Nothing to see" }, named(`Gull ${key} API_KEY=hunter2hunter2`)]);
+  claude(home, n(7), [{ m: 7, agent: "Only an answer." }]);
+  const gone = claude(home, n(8), [{ m: 8, me: "Soon deleted" }, named("Whimbrel notes")]);
+  const thread = codexId(701);
+  codexFile(thread, {}, [cx(1, "user", "Fix the thing in the harbour"), cx(2, "assistant", "Fixed.")], codexHome);
+  const threads = path.join(codexHome, "session_index.jsonl");
+  fs.writeFileSync(threads, lines([{ id: thread, thread_name: "Dunlin one" }]));
+
+  forgetSessions();
+  // Before the index has read anything: the names come from the list itself.
+  fs.rmSync(path.join(workspace, ".dodd", "cache", "sessions-index"), { recursive: true, force: true });
+  assert.deepEqual(await find("curlew"), [n(1)], "a name is found before the index is built");
+  await indexed();
+
+  assert.deepEqual(await find("curlew plan"), [n(1)]);
+  const [hit] = (await ask("curl")).rows;
+  assert.deepEqual([hit.title, hit.matches, hit.excerpt], ["Curlew plan", 0, null], "by the beginning of a word, with no message to show");
+  assert.deepEqual(await find("curlew first"), [], "every word in the name, or every word in one message");
+
+  rename(renamed, n(1), "Avocet plan");
+  rename(renamed, n(1), "Godwit plan");
+  await indexed();
+  assert.deepEqual([await find("godwit"), await find("curlew"), await find("avocet")], [[n(1)], [], []], "the last name only");
+
+  assert.deepEqual(await find("dunlin"), [thread]);
+  for (const name of ["Knot two", "Ruff three"]) fs.appendFileSync(threads, lines([{ id: thread, thread_name: name }]));
+  forgetSessions();
+  assert.deepEqual([await find("ruff"), await find("knot"), await find("dunlin")], [[thread], [], []], "Codex: the last name only, although the transcript did not change");
+
+  const twice = (await ask("sandpiper")).rows;
+  assert.deepEqual(twice.map((r) => [r.id.split(":")[1], r.matches]), [[n(2), 1]], "a name equal to the first line is one row");
+
+  // A title has at most 240 characters, and that is what is searched.
+  assert.deepEqual([await find("osprey very"), await find("finalword")], [[n(3)], []]);
+  for (const typed of ["чайка", "ЧАЙ", "նոր տարի", "cafe", "CAFÉ", "東京"]) assert.deepEqual(await find(typed), [n(4)], typed);
+
+  assert.deepEqual([await find("empty"), await find("session")], [[], []], "what stands for a missing name is none");
+  assert.ok((await list("?by=all")).rows.some((r) => r.id.endsWith(n(7)) && r.title === "(empty session)"), "such a session is in the list");
+
+  assert.deepEqual(await find("gull"), [n(6)]);
+  for (const typed of [key, key.slice(0, 12), "ghp", "a1B2", "hunter2hunter2", "hunt", "gull ghp", "gull a1B2"]) assert.deepEqual(await find(typed), [], `${typed} is not found`);
+  const index = path.join(workspace, ".dodd", "cache", "sessions-index");
+  const bytes = Buffer.concat(fs.readdirSync(index).map((f) => fs.readFileSync(path.join(index, f)))).toString("latin1");
+  for (const part of ["Godwit", "Curlew", "Whimbrel", "ghp_", "a1B2", "hunter2"]) assert.ok(!bytes.includes(part), `${part} is not in the index files`);
+
+  assert.deepEqual(await find("whimbrel"), [n(8)]);
+  fs.rmSync(gone);
+  forgetSessions();
+  assert.deepEqual(await find("whimbrel"), [], "a deleted session is not found by its name");
+}
+
 async function main() {
   const variables = ["DODD_HOME", "DODD_SESSION_SOURCE", "CLAUDE_CONFIG_DIR", "CODEX_HOME"];
   const old = variables.map((v) => [v, process.env[v]] as const);
@@ -606,6 +692,7 @@ async function main() {
     assert.equal((await list()).rows.length, 50);
     await indexed();
     await nothingLost();
+    await foundByName();
     console.log("session list: passed");
   } finally {
     const { closeContentWatchers } = await import("../lib/content-watch");
