@@ -32,9 +32,15 @@ export function FirstSteps({ steps: { agent, project, workspace }, onChanged }: 
       <SectionHeader title="First steps" level={2} />
       <ol role="list">
         <Step title="Connect an agent" done={agent.connected === true}>
-          <p>{agent.connected === null ? "Whether an agent is connected can't be read. To connect one, run this in a terminal:" : "Run this in a terminal:"}</p>
-          <CodeBlock name="Command" code={agent.command} />
-          <p>For another agent, change the name in it: claude-code, codex or antigravity.</p>
+          {agent.command === null ? (
+            <p>Dodd's MCP server is switched off. To switch it on, remove DODD_MCP_HTTP=0 from the environment that Dodd starts in, then stop Dodd and start it again.</p>
+          ) : (
+            <>
+              <p>{agent.connected === null ? "Whether an agent is connected can't be read. To connect one, run this in a terminal:" : "Run this in a terminal:"}</p>
+              <CodeBlock name="Command" code={agent.command} />
+              <p>For another agent, change the name in it: claude-code, codex or antigravity.</p>
+            </>
+          )}
         </Step>
         <Step title="Add a project" done={project !== null}>
           <p>Give it a name and the folder where its files are.</p>
