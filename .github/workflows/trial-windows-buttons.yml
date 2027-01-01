@@ -1,0 +1,29 @@
+name: trial-windows-buttons
+
+# A trial on a branch of its own, never merged: what Restart and Update now leave running on a clean Windows machine.
+on:
+  push:
+    branches: ['trial/windows-buttons']
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  buttons:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: The built files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download 53163120898 --repo ${{ github.repository }} -n dryrun-dodd-core-win32-x64 -D "$env:RUNNER_TEMP\files"
+      - name: The buttons
+        run: node trial/windows-buttons.mjs "$env:RUNNER_TEMP\files"
