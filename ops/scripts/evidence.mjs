@@ -65,6 +65,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** On Windows git and gh come from PATH, never from the current folder: as in core-lib's program-paths.mjs. */
+const ONLY_PATH = 'NoDefaultCurrentDirectoryInExePath';
+if (process.platform === 'win32') process.env[ONLY_PATH] ??= 'dodd';
+
 const SELF = fileURLToPath(import.meta.url);
 const OPEN = '<!-- evidence -->';
 const CLOSE = '<!-- /evidence -->';
@@ -459,9 +463,12 @@ function cmdRun(argv) {
     process.stderr.write(`evidence: command not found: ${cmd[0]}\n`);
     exit = 127;
   } else {
+    // The recorded command finds its own programs as it does without this script.
+    const env = { ...process.env };
+    if (env[ONLY_PATH] === 'dodd') delete env[ONLY_PATH];
     const r = viaCmd
-      ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${[exe, ...args].map((a) => `"${a}"`).join(' ')}"`], { cwd, stdio: 'inherit', windowsVerbatimArguments: true })
-      : spawnSync(exe, args, { cwd, stdio: 'inherit', shell: false });
+      ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${[exe, ...args].map((a) => `"${a}"`).join(' ')}"`], { cwd, env, stdio: 'inherit', windowsVerbatimArguments: true })
+      : spawnSync(exe, args, { cwd, env, stdio: 'inherit', shell: false });
     if (r.error) {
       process.stderr.write(`evidence: cannot run ${cmd[0]}: ${r.error.message}\n`);
       exit = r.error.code === 'ENOENT' ? 127 : 126;

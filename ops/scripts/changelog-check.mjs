@@ -24,6 +24,9 @@ import { fileURLToPath } from 'node:url';
 import { FRAGMENT_DIR, isFragmentPath, parseFragment } from './lib/changelog-fragments.mjs';
 import { UNRELEASED_FILE, sections, shippedChanges, unreleasedAdded } from './lib/changelog.mjs';
 import { untaggedBullets } from './lib/release-notes.mjs';
+import { onlyFromPath } from '../../packages/core-lib/src/program-paths.mjs';
+
+onlyFromPath(); // git and the like come from PATH, never from the folder this runs in
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const argv = process.argv.slice(2);

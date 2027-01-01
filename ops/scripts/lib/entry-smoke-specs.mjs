@@ -12,6 +12,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { onlyFromPath } from '../../../packages/core-lib/src/program-paths.mjs';
+
+onlyFromPath(); // git and the like come from PATH, never from the folder this runs in
 
 const actions = JSON.parse(fs.readFileSync(new URL('./action-registry.json', import.meta.url), 'utf8'));
 

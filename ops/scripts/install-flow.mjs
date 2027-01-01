@@ -24,6 +24,9 @@ import net from 'node:net';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import { onlyFromPath } from '../../packages/core-lib/src/program-paths.mjs';
+
+onlyFromPath(); // git and the like come from PATH, never from the folder this runs in
 
 const { values } = parseArgs({ options: { out: { type: 'string' }, from: { type: 'string' }, only: { type: 'string' } } });
 if (!values.out) { console.error('usage: node ops/scripts/install-flow.mjs --out <new folder> [--from <folder>] [--only <id,...>]'); process.exit(2); }

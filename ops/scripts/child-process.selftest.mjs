@@ -211,6 +211,23 @@ try {
   check('no other file starts programs by itself (import from core-lib child-process instead)', stray.length === 0, stray.join(', '));
   check('the special cases still exist', Object.keys(SPECIAL).every((f) => loads.includes(f)), Object.keys(SPECIAL).filter((f) => !loads.includes(f)).join());
 
+  // ---- the tools that start programs by themselves take them from PATH, too ----
+  {
+    const startsNamed = (text) => text.split('\n').some((l) => /\b(?:spawn|spawnSync|execFile|execFileSync)\(\s*(?!process\.execPath\b)[^\s)]/.test(codeOf(l)));
+    /** Whether the file, or one that it loads, says at its start that programs come from PATH. */
+    const fromPath = (file, seen = new Set()) => {
+      if (seen.has(file) || !fs.existsSync(file)) return false;
+      seen.add(file);
+      const text = fs.readFileSync(file, 'utf8');
+      if (/^onlyFromPath\(\);|^if \(process\.platform === 'win32'\) process\.env\[ONLY_PATH\] \?\?= 'dodd';/m.test(text)) return true;
+      return [...text.matchAll(/^\s*(?:import|export)\b[^;]*?from\s*["'](\.[^"']+)["']/gm)].some((m) => fromPath(path.join(path.dirname(file), m[1]), seen));
+    };
+    // Not the made-up repositories of the self-tests: who runs those runs the folder's own code anyway.
+    const tools = loads.filter((f) => TOOLS.test(f) && !/^ops\/(?:trials|parity|scripts\/fixtures)\/|testkit/.test(f) && startsNamed(fs.readFileSync(path.join(ROOT, f), 'utf8')));
+    const open = tools.filter((f) => !fromPath(path.join(ROOT, f)));
+    check('each of them takes its programs from PATH (call onlyFromPath from core-lib program-paths)', tools.length > 15 && open.length === 0, open.join(', ') || String(tools.length));
+  }
+
   // ---- Windows PowerShell and gh start in one fixed way (core-lib program-paths.mjs) ----
   {
     const starts = [
