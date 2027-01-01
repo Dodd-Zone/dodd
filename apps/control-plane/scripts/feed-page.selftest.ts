@@ -32,6 +32,9 @@ process.on("exit", () => {
   }
 });
 
+/** The last day of 2026 as a change made now says it: with its year once that is over, by the UTC time in the log. */
+const LAST_DAY = new Date().getUTCFullYear() === 2026 ? "31 Dec" : "31 Dec 2026";
+
 test("what the Feed page says", async (t) => {
   put("dodd.config.yaml", "moduleRoots: []\n");
   put("content/projects/atlas/project.yaml", "version: 1\nkey: ATLAS\nname: Atlas\n");
@@ -71,7 +74,7 @@ test("what the Feed page says", async (t) => {
     assert.equal(key, "ATLAS-1");
     assert.deepEqual((await says("type=task")), [
       `ATLAS-1 "Duplicate refund on retry" created | ${href}`,
-      `ATLAS-1 "Duplicate refund on retry" due date moved to 31 Dec, also changed: notes | ${href}`,
+      `ATLAS-1 "Duplicate refund on retry" due date moved to ${LAST_DAY}, also changed: notes | ${href}`,
       `ATLAS-1 "Duplicate refund on retry" moved to Doing | ${href}`,
       `ATLAS-1 "Duplicate refund on retry" linked to a session | ${href}`,
       `codex commented on ATLAS-1 "Duplicate refund on retry": Looks good: ship it, and mind the retry guard. | ${href}`,
@@ -366,11 +369,11 @@ test("what the Feed page says", async (t) => {
     put(".dodd/updates/history/n.json", JSON.stringify({ schema: 1, source: "updater", attempt: "n1", state: "updated", startedAt: "2026-12-19T08:00:00.000Z", at: "2026-12-19T08:01:00.000Z", what: ["core 0.60.0 -> 0.61.0", "dodd-pack-torn 1.0.0 -> 1.1.0"] }));
     const { id } = store.create({ title: "Rate table", due: "2026-12-30" });
     await next(); store.update(id, { due: "2026-12-31" });
-    const row = `${id} "Rate table" due date moved to 31 Dec | /tasks?task=${id}`;
+    const row = `${id} "Rate table" due date moved to ${LAST_DAY} | /tasks?task=${id}`;
     const release = "Dodd core 0.61.0 installed: Dodd core 0.60.0 to 0.61.0, Torn 1.0.0 to 1.1.0 | /system?tab=versions";
     const found = (words: string, more = "") => says(`q=${encodeURIComponent(words)}${more}`);
     assert.deepEqual([await found("dodd CORE"), await found("torn 1.1.0 installed"), await found("to 1.1.0")], [[release], [], [release]]);
-    assert.deepEqual([await found('"rate table" due date moved to 31 dec'), await found(`"rate table" created`)], [[row], [`${id} "Rate table" created | /tasks?task=${id}`]]);
+    assert.deepEqual([await found(`"rate table" due date moved to ${LAST_DAY.toLowerCase()}`), await found(`"rate table" created`)], [[row], [`${id} "Rate table" created | /tasks?task=${id}`]]);
     fs.rmSync(path.join(ws, ".dodd/updates/history/n.json"));
     put("dodd.config.yaml", "moduleRoots: []\n");
     recheckContributions();

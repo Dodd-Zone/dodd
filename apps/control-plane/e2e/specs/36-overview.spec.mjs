@@ -478,7 +478,7 @@ flow("overview.new", desktop, async ({ page, go, shot }) => {
   const marked = page.locator(".dodd-overview-new");
   assert.equal(await marked.count(), 0, "on the first visit nothing is new");
   await eventually(async () => assert.ok(await page.evaluate(() => localStorage.getItem("dodd.overview.seen"))));
-  const when = new Date(), log = at("full", ".dodd", "activity", `${when.toISOString().slice(0, 7)}.jsonl`), before = fs.readFileSync(log);
+  const when = new Date(), log = at("full", ".dodd", "activity", `${when.toISOString().slice(0, 7)}.jsonl`), before = fs.existsSync(log) ? fs.readFileSync(log) : null;
   fs.appendFileSync(log, `${JSON.stringify({ at: when.toISOString(), actor: "claude", via: "mcp", kind: "roadmap.step", ref: "payments#core", title: "Fresh step", detail: "doing -> done", href: "/roadmaps/payments#stream-core" })}\n`);
   try {
     await marked.filter({ hasText: "Fresh step" }).waitFor();
@@ -496,7 +496,8 @@ flow("overview.new", desktop, async ({ page, go, shot }) => {
     await settle(page);
     assert.equal(await marked.count(), 0, "after 10 minutes it is no longer new");
   } finally {
-    fs.writeFileSync(log, before);
+    if (before) fs.writeFileSync(log, before);
+    else fs.rmSync(log, { force: true });
   }
 });
 

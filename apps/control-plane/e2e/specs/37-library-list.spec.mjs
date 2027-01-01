@@ -32,6 +32,8 @@ after(() => {
   dashboard?.stop();
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
+/** A day of 2026 as a list shows it: with its year once that is over. */
+const in2026 = (day) => (new Date().getFullYear() === 2026 ? day : `${day} 2026`);
 const url = (query = "") => `${dashboard.base}/library${query}`;
 const at = (id) => `?item=${encodeURIComponent(id)}`;
 const query = (page) => decodeURIComponent(new URL(page.url()).search);
@@ -300,7 +302,7 @@ flow("library.document", desktop, async ({ page, go }) => {
   await link.focus();
   const card = page.locator(".dodd-link-card");
   await card.getByText("Why it is so.").waitFor();
-  assert.deepEqual([await card.locator("[data-part='facts'] > *").allInnerTexts(), await card.locator("[data-part='title']").innerText()], [["Decision", "1 Oct"], "Round payouts at the invoice, not at the line"]);
+  assert.deepEqual([await card.locator("[data-part='facts'] > *").allInnerTexts(), await card.locator("[data-part='title']").innerText()], [["Decision", in2026("1 Oct")], "Round payouts at the invoice, not at the line"]);
   assert.equal(await link.getAttribute("aria-describedby"), await card.getAttribute("id"));
   await page.keyboard.press("Escape");
   await card.waitFor({ state: "detached" });
@@ -362,7 +364,7 @@ flow("library.link-card", { server: "empty" }, async ({ page, go }) => {
       await link.evaluate((e) => e.blur());
     }
     await link.focus();
-    assert.equal(await card.locator(".dodd-time").innerText(), "2 Oct", "a time of day in the file doesn't take the day away");
+    assert.equal(await card.locator(".dodd-time").innerText(), in2026("2 Oct"), "a time of day in the file doesn't take the day away");
   } finally {
     for (const id of [FROM, OLD, NEW]) fs.rmSync(path.dirname(fileOf(ws, id)), { recursive: true, force: true });
   }
@@ -417,7 +419,7 @@ flow("library.parts", { server: "empty" }, async ({ page, phone, go, shot }) => 
     const sessions = panel(page).locator(".dodd-panel-section", { has: page.getByRole("heading", { name: /^Sessions/ }) });
     await eventually(async () => assert.deepEqual(await sessions.locator(".dodd-row a[data-part='title']").allTextContents(), ["Look of the 22th", "Look of the 21th", "Look of the 20th"]));
     await panel(page).getByRole("link", { name: "Open mission", exact: true }).waitFor();
-    assert.deepEqual(await sessions.locator(".dodd-row time").allTextContents(), ["22 Dec", "21 Dec", "20 Dec"]);
+    assert.deepEqual(await sessions.locator(".dodd-row time").allTextContents(), ["22 Dec", "21 Dec", "20 Dec"].map(in2026));
     await shot("mission");
     if (!phone) {
       // On a large screen the button stands in the line of the panel's own, and the search has its width beside the open document.

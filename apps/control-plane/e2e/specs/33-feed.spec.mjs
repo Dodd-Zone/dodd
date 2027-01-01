@@ -61,10 +61,13 @@ const counts = (page, drawn, said = drawn) => eventually(async () => {
 });
 let added = 0;
 const add = (title, ws = main.ws) => fs.appendFileSync(logOf(ws), `${JSON.stringify({ at: new Date().toISOString(), kind: "inbox.captured", ref: `inbox/new-${++added}.md`, title, detail: "capture", actor: "claude", via: "mcp" })}\n`);
-/** Takes back what a test added to the log: tests share it. */
+/** Takes back what a test added to the log: tests share it. On the first day of a month there is no file yet. */
 const restoring = async (body, file = logOf(main.ws)) => {
-  const was = fs.readFileSync(file);
-  try { await body(); } finally { fs.writeFileSync(file, was); }
+  const was = fs.existsSync(file) ? fs.readFileSync(file) : null;
+  try { await body(); } finally {
+    if (was) fs.writeFileSync(file, was);
+    else fs.rmSync(file, { force: true });
+  }
 };
 const tick = async (page, filter, ...names) => {
   await page.getByRole("combobox", { name: new RegExp(`^${filter}`) }).click();
