@@ -183,8 +183,10 @@ node ops/scripts/commit-content.mjs --machine --push --dry-run                  
 
 ### "Could not locate the bindings file" (better-sqlite3)
 
-System > Jobs is empty and the scheduler does not start. Run `node ops/scripts/ensure-native.mjs` in the core. It needs network access. `pnpm rebuild` does
-not help: only this script fetches the file, and only one whose SHA-256 is in `ops/scripts/lib/native-sums.mjs` (Node 24 to 26).
+System > Jobs is empty and the scheduler does not start. Run `node ops/scripts/ensure-native.mjs` in the core. It needs network access. A download that fails
+for a passing reason is tried three times, a "not found" (404) once more; after about two minutes at the latest it gives up and says why. `dodd setup`, a
+restart and the update of a release say the same reason. `pnpm rebuild` does not help: only this script fetches the file, and only one whose SHA-256 is in
+`ops/scripts/lib/native-sums.mjs` (Node 24 to 26).
 
 ### The dashboard will not start: port 38472 in use
 

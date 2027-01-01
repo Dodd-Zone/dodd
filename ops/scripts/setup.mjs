@@ -386,9 +386,11 @@ export async function setup(o, io) {
 
   // A release artifact ships better-sqlite3 built for the release's Node. On another Node ABI the first
   // `dodd start` repairs it; do it now, so doctor, the jobs and the packs work before that start too. The
-  // repair is recorded in the install receipt (`repaired`), as the core's own artifact install does.
+  // repair is recorded in the install receipt (`repaired`), as the core's own artifact install does. Its output is
+  // shown as it comes: the download can take two minutes.
+  let native = null;
   if (kind === 'artifact') {
-    const native = ensureNativeRecorded(core, () => run(path.join(core, 'ops', 'scripts', 'ensure-native.mjs'), [], { env: childEnv, capture: true }).status);
+    native = ensureNativeRecorded(core, () => run(path.join(core, 'ops', 'scripts', 'ensure-native.mjs'), [], { env: childEnv }).status);
     if (native.status !== 0) out(`Native SQLite: better-sqlite3 does not load on Node ${io.nodeVersion ?? process.versions.node} yet; run node ${path.join(core, 'ops', 'scripts', 'ensure-native.mjs')} (dodd start runs it too).`);
     else if (native.recorded) out(`Native SQLite: better-sqlite3 rebuilt for Node ${io.nodeVersion ?? process.versions.node}; recorded in the install receipt.`);
     if (native.note) out(`Native SQLite: ${native.note}.`);
@@ -410,6 +412,8 @@ export async function setup(o, io) {
   const later = () => { for (const line of commandLines({ kind, L })) out(line); };
   if (!o.start) { out(`${done ? '' : 'Done. '}Start the dashboard with ${launcher}, then open ${PROD_URL}.`); later(); return done; }
   if (noBrowser(env)) { out(`${done ? '' : 'Done. '}DODD_NO_BROWSER is set, so nothing was started: run ${launcher}, then open ${PROD_URL}.`); later(); return done; }
+  // The start would only ask for the same file again, for two more minutes and without a line.
+  if (native && native.status !== 0) { out(`The dashboard was not started: it needs better-sqlite3 (see above). Run setup again when that is solved, or ${launcher}.`); return 1; }
   out(`Starting the dashboard (${PROD_URL}).`);
   const started = run(path.join(core, 'ops', 'scripts', 'dodd.mjs'), ['open', '--ws', L.ws, '--core', L.coreLink], { env: childEnv }).status;
   // After a start that failed its own message is the last thing to read.

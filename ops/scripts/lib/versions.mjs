@@ -344,7 +344,9 @@ function runEnsureNative(dir, log) {
   if (!fs.existsSync(script)) return;
   const r = spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8', windowsHide: true });
   for (const line of `${r.stdout ?? ''}${r.stderr ?? ''}`.split(/\r?\n/).filter(Boolean)) log(line);
-  if (r.status !== 0) throw coded('native', `ensure-native failed in ${dir}`);
+  // The reason goes with the error: an update shows only that, and `dir` is gone by then.
+  const why = (r.stderr ?? '').split(/\r?\n/).filter((l) => l.startsWith('[ensure-native] ') && !l.includes('still does not load')).slice(-2).map((l) => l.slice('[ensure-native] '.length)).join(' ');
+  if (r.status !== 0) throw coded('native', `ensure-native failed in ${dir}${why ? `: ${why.replace(/\.$/, '')}` : ''}`);
 }
 
 /** A manifest link inside `tmp`, right once `tmp` is renamed to `final`: a junction aimed at `final` on Windows, else relative. */

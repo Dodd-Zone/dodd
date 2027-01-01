@@ -689,6 +689,7 @@ const receipt = path.join(ws, 'receipt');
 const failBuild = path.join(ws, 'fail-build');
 const blockUpgrade = path.join(ws, 'block-upgrade');
 const busyRollback = path.join(ws, 'busy-rollback');
+const noSqlite = path.join(ws, 'no-sqlite');
 const holdIn = path.join(ws, 'hold-in');
 const reviewedPlan = 'fixture-plan';
 const layoutBlocker = 'pack fixture-pack is not in the versions layout';
@@ -725,6 +726,10 @@ write(path.join(oldCore, 'ops/scripts/upgrade.mjs'), `
   } else if (process.argv.includes('prepare')) {
     // The update transaction's phases (update.mjs): prepare names the transaction, commit switches.
     if (process.argv[process.argv.indexOf('--expected-plan') + 1] !== ${asJS(reviewedPlan)}) throw new Error('reviewed plan not forwarded');
+    if (fs.existsSync(${asJS(noSqlite)})) {
+      console.error('  with \`npx node-gyp rebuild --release\` (needs the C++ build tools).\\nupgrade: ensure-native failed in the new folder: gave up after 3 tries and 50 s. Nothing was switched.');
+      process.exit(2);
+    }
     console.log(JSON.stringify({ txn: 'fixture-txn' }));
   } else if (process.argv.includes('commit')) {
     if (process.env.NODE_ENV === 'production') throw new Error('maintenance install inherited production-only mode');
@@ -860,6 +865,14 @@ const driftedUpdate = runUpdater('--expected-plan', 'old-preview', '--stop-mcp')
 assert.equal(driftedUpdate.status, 1, driftedUpdate.stderr);
 assert.match(readStatus().error, /plan changed after preflight/);
 assert.equal(fs.existsSync(trace), false);
+
+// ensure-native's reason alone, without the end of its advice, which stands in the line before.
+write(noSqlite, '');
+const unfetched = runUpdater();
+assert.equal(unfetched.status, 1, unfetched.stderr);
+assert.match(unfetched.stdout, /the dashboard was not stopped: ensure-native failed in the new folder: gave up after 3 tries and 50 s\. Nothing was switched\./);
+assert.equal(fs.existsSync(trace), false);
+fs.rmSync(noSqlite);
 
 const restart = runUpdater('--restart-only');
 assert.equal(restart.status, 1, restart.stderr);
@@ -1001,6 +1014,64 @@ assert.deepEqual(hostTools('darwin', 'arm64').stop, ['lsof', 'ps']);
 assert.deepEqual(hostTools('win32', 'x64').stop, [windowsPowerShell()]);
 assert.deepEqual([process.execPath, `${process.execPath}-gone`].map((f) => available(f, { PATH: '' })), [true, false], 'a full path is looked at as it stands');
 assert.throws(() => hostTools('freebsd', 'x64'), /unsupported-platform/);
+
+// A start that has to fetch SQLite's program file first: the restart waits for that one start, longer than all its attempts
+// together; and a fetch that failed ends it at once with the reason. The fake start says the lines of ensure-native.mjs.
+{
+  const says = fs.readFileSync(path.join(root, 'ops/scripts/ensure-native.mjs'), 'utf8');
+  for (const words of ['Fetching the SQLite file', 'better-sqlite3 is ready', 'better-sqlite3 still does not load']) assert.ok(says.includes(`"[ensure-native] ${words}`), `update.mjs looks for: ${words}`);
+  const fetchWs = path.join(tmp, 'fetch workspace');
+  const fetchCore = path.join(tmp, 'fetch core');
+  const fake = path.join(tmp, 'fetching-dashboard.mjs');
+  write(path.join(fetchWs, 'content', '.keep'), '');
+  write(path.join(fetchCore, 'apps/control-plane/stop-running.mjs'), 'process.exitCode = 0;\n');
+  write(fake, [
+    "import net from 'node:net';",
+    "const port = Number(process.argv[process.argv.indexOf('--port') + 1]);",
+    "const old = process.env.DODD_FIXTURE_FETCH === 'old';",
+    "console.log('[ensure-native] ' + (old ? 'better-sqlite3 cannot load on this Node runtime; fetching its prebuilt binary.' : 'Fetching the SQLite file for this Node version (two minutes at most).'));",
+    "if (process.env.DODD_FIXTURE_FETCH === 'fails') {",
+    "  console.error('[ensure-native] x.tar.gz could not be fetched: the download stopped before its end.\\n[ensure-native] gave up after 3 tries and 50 s.\\n[ensure-native] better-sqlite3 still does not load. You can build it from source in');",
+    "  process.exit(1);",
+    "}",
+    "if (process.env.DODD_FIXTURE_FETCH === 'crashes') { console.error('[ensure-native] better-sqlite3 still does not load. You can build it from source in'); process.exit(1); }",
+    "if (process.env.DODD_FIXTURE_FETCH === 'dies') process.kill(process.pid, 'SIGKILL');",
+    "setTimeout(() => { console.log('[ensure-native] better-sqlite3 is ready.'); const srv = net.createServer((c) => c.end()); srv.once('error', () => process.exit(0));",
+    "  srv.listen(port, '127.0.0.1', () => setTimeout(() => srv.close(() => process.exit(0)), 4000)); }, old ? 5000 : 12000);", ''].join('\n'));
+  if (process.platform === 'win32') write(path.join(fetchWs, 'start.bat'), `@echo off\r\n"${process.execPath}" "${fake}" %*\r\n`);
+  else { write(path.join(fetchWs, 'start.sh'), `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`); fs.chmodSync(path.join(fetchWs, 'start.sh'), 0o755); }
+  const updates = path.join(fetchWs, '.dodd/updates');
+  const restart = async (fetch) => {
+    fs.rmSync(updates, { recursive: true, force: true });
+    const port = await freePort();
+    const r = spawnSync(process.execPath, [path.join(root, 'ops/scripts/update.mjs'), '--ws', fetchWs, '--core', fetchCore, '--port', String(port), '--restart-only'],
+      { cwd: tmp, encoding: 'utf8', timeout: 90000, env: { ...process.env, DODD_UPDATE_START_WAIT_MS: '3000', DODD_HOME: '', DODD_FIXTURE_FETCH: fetch } });
+    return { ...r, starts: fs.readdirSync(updates).filter((n) => /-restart-\d+\.log$/.test(n)).length };
+  };
+  const failed = await restart('fails');
+  assert.equal(failed.status, 1, failed.stdout + failed.stderr);
+  assert.match(failed.stdout, /Restart failed: .*without SQLite's program file: x\.tar\.gz could not be fetched: the download stopped before its end\. gave up after 3 tries and 50 s\. The output is in /);
+  assert.equal(failed.starts, 1, 'a start without the file is not tried again');
+  const crashed = await restart('crashes');
+  assert.match(crashed.stdout, /Restart failed: .*without SQLite's program file: better-sqlite3 still does not load\. The output is in /);
+  assert.equal(crashed.starts, 1, 'a fetch that failed without a reason is not taken for one that goes on');
+  if (process.platform !== 'win32') { // `start` on Windows doesn't tell that the start has ended
+    const began = Date.now();
+    const died = await restart('dies');
+    assert.equal(died.status, 1, died.stdout + died.stderr);
+    assert.ok(Date.now() - began < 30000, 'a start that died during the fetch is not waited for as if it went on');
+  }
+  const old = await restart('old');
+  assert.equal(old.status, 0, old.stdout + old.stderr);
+  assert.match(old.stdout, /The start fetches SQLite's program file first/, "the words of an older version's start");
+  assert.equal(old.starts, 1);
+  await new Promise(r => setTimeout(r, 5000)); // as below: it holds its log
+  const slow = await restart('slow');
+  assert.equal(slow.status, 0, slow.stdout + slow.stderr);
+  assert.match(slow.stdout, /The start fetches SQLite's program file first \(two minutes at most\)\.\n[^]*Restarted the dashboard on port \d+\./);
+  assert.equal(slow.starts, 1, 'no second start beside one that fetches');
+  await new Promise(r => setTimeout(r, 5000)); // the fixture dashboard ends before its folder goes
+}
 
 // Windows, the real START path: a restart whose first attempt is still starting when the next one begins.
 // Each attempt's cmd holds its own log open as long as its dashboard runs, so attempt 2 must not touch

@@ -371,6 +371,22 @@ function stopDashboard() {
   return r.status === 0 ? { ok: true } : { ok: false, why: `stop-running.ps1 exited ${r.status}` };
 }
 
+/** How a start begins to fetch the file. An older version says the first; a later one keeps to these words, because the updater before it looks for them. */
+const FETCHES = /^(?:better-sqlite3 cannot load|Fetching the SQLite file)/;
+/** SQLite's program file in the start whose output is in `file`: "fetching", why it failed, or null. ensure-native.mjs says these lines. */
+function nativeFetch(file) {
+  let said;
+  // A background start that failed gives the last lines of its log: two blanks and the time before each.
+  try { said = fs.readFileSync(file, 'utf8').split(/\r?\n/).map((l) => l.replace(/^ {2}\d{4}-\S+Z /, '')).filter((l) => l.startsWith('[ensure-native] ')).map((l) => l.slice('[ensure-native] '.length)); } catch { return null; }
+  const end = said.findIndex((l) => l.startsWith('better-sqlite3 still does not load'));
+  // The last failure and, after more than one try, the line that it gave up. A download that crashed names no reason.
+  // Looked for first: those last lines of a background start may begin after the line of FETCHES.
+  if (end >= 0) return { failed: said.slice(0, end).filter((l) => !FETCHES.test(l) && !/^(trying |detached )/.test(l)).slice(-2).join(' ') || 'better-sqlite3 still does not load.' };
+  return said.some((l) => FETCHES.test(l)) && !said.some((l) => l.startsWith('better-sqlite3 is ready')) ? 'fetching' : null;
+}
+
+const noNative = (why) => `the dashboard can't start without SQLite's program file: ${why} The output is in ${restartLog}`;
+
 async function startDashboard() {
   const restartEnv = { ...installEnv, DODD_HOME: WS, DODD_CORE: CORE, DODD_DASHBOARD_PORT: String(PORT), PORT: String(PORT) };
   const attempts = launchAdapter || inBackground ? 1 : 3;
@@ -403,6 +419,8 @@ async function startDashboard() {
       const r = run(process.execPath, [path.join(CORE, 'ops', 'scripts', 'dodd.mjs'), 'start', '--background', '--timeout', String(Math.ceil(START_WAIT_MS * 6 / 1000)),
         '--ws', WS, '--core', CORE, ...restartArgs], { cwd: WS, env: launchAdapter ? installEnv : restartEnv, stdio: ['ignore', fd, fd] });
       if (fd !== 'ignore') fs.closeSync(fd);
+      const why = r.status !== 0 && nativeFetch(restartLog)?.failed;
+      if (why) throw new Error(noNative(why));
       if (r.status !== 0) throw new Error(`dodd start --background ended with ${r.status}${r.error ? ` (${r.error})` : ''}; its output is in ${restartLog}`);
       log('started the dashboard in the background');
       const svc = launchAdapter ? { ok: true } : runPackServices('start');
@@ -418,7 +436,12 @@ async function startDashboard() {
     if (typeof out === 'number') fs.closeSync(out);
     await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
     child.unref();
+    const ended = () => !win && (child.exitCode !== null || child.signalCode !== null); // on Windows `start` ends at once
     log(launchAdapter ? `started ${launchAdapter}` : `started ${bat} (attempt ${attempt}/${attempts})`);
+    // The time in which the start fetches SQLite's program file doesn't count: it takes up to two minutes, and a
+    // second start beside it would only fetch it again. Without the file the start has ended, and another ends the same way.
+    const fetchEnd = Date.now() + START_WAIT_MS * 5;
+    let told = false;
     for (let i = 0; i < Math.ceil(START_WAIT_MS / 500); i++) {
       if (await listening(PORT)) {
         const svc = launchAdapter ? { ok: true } : runPackServices('start');
@@ -427,6 +450,13 @@ async function startDashboard() {
       }
       if (launchAdapter && (child.exitCode !== null || child.signalCode !== null)) {
         throw new Error(`launch adapter exited before the dashboard started (${child.exitCode ?? child.signalCode}); its output is in ${restartLog}`);
+      }
+      const native = nativeFetch(restartLog);
+      if (native?.failed) throw new Error(noNative(native.failed));
+      if (native && !ended() && Date.now() < fetchEnd) {
+        if (!told) say("The start fetches SQLite's program file first (two minutes at most).");
+        told = true;
+        i = -1;
       }
       await sleep(500);
     }
@@ -443,6 +473,8 @@ function upgradeError(output) {
   const problem = lines.findLast((l) => l.startsWith('Upgrade problem: '));
   if (problem) return problem.slice('Upgrade problem: '.length);
   const own = lines.filter((l) => !/^\(node:\d+\) \[?\w*\]? ?\w*Warning:/.test(l) && !/^\(Use `node --trace-/.test(l) && !/^\[dodd\] (?:not )?handed to /.test(l));
+  // ensure-native's reason is in this one line; the line before it would be the end of its advice.
+  if (own.at(-1)?.startsWith('upgrade: ensure-native failed in ')) own.splice(0, own.length - 1);
   // upgrade.mjs's fail() prints "upgrade: <reason>".
   return own.slice(-2).map((l) => l.replace(/^upgrade: /, '')).join(' ');
 }
