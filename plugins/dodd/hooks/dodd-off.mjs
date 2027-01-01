@@ -64,7 +64,7 @@ export async function doddOffLine(ws) {
     if (!(await Promise.all(ports.map(refused))).every(Boolean)) return "";
     const [port] = ports;
     const start = `dodd start --background${port === DEFAULT_PORT ? "" : ` --port ${port}`} --ws "${ws}"`;
-    return `Dodd is off: nothing answers on port ${port}. Tell the user once: \`${start}\` starts it; its tools come with a new session.`;
+    return `The Dodd dashboard is off (nothing answers on port ${port}): tell the user once that \`${start}\` starts it.`;
   } catch {
     return "";
   }

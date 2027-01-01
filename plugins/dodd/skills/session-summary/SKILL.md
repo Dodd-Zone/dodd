@@ -50,6 +50,8 @@ Reuse the folder that already records this session (`session_id` in its `summary
 
 ## 4. Write `summary.md`
 
+First: did a mistake that one of the shown lessons already names happen again? Then add a friction signal with `recurrence-of:` and that lesson's id (its folder name).
+
 ````markdown
 ---
 type: session

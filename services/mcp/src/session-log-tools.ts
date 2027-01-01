@@ -396,6 +396,7 @@ export function registerSessionLogTools(server: McpServer, workspaceRoot: string
       description:
         "Write this session's log into the Dodd workspace from any working folder (a worktree, Codex, Antigravity): " +
         "kind summary (the lean log: summary.md with schema: 3), handoff, checkpoint, interaction-log or learnings (the full log, on request). " +
+        "In a summary: a mistake that a shown lesson already names happened again? Give it a friction signal with recurrence-of: <the lesson's folder name>. " +
         "The folder is found for you: in the home you name (missions/<m>), else the one that already records this session, " +
         "else the session's task (its links), else its parent session's home, else content/missions/general/sessions/ (the general mission, created when missing). " +
         "A checkpoint (a save before /compact, for harnesses without the hook) goes to the session's local .dodd/sessions/<id>/checkpoint.md, never into content/. " +
