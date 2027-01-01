@@ -3,11 +3,9 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 /** A navigation strip that follows its selected link without scrolling the page. */
-export function TabStrip({ label, current, section, className, children }: {
+export function TabStrip({ label, current, className, children }: {
   label: string;
   current: string;
-  /** What the tabs belong to, drawn before the first one (dodd-topbar.css). `label` says it to a screen reader. */
-  section?: string;
   className: string;
   children: ReactNode;
 }) {
@@ -49,7 +47,6 @@ export function TabStrip({ label, current, section, className, children }: {
     <nav
       ref={ref}
       aria-label={label}
-      data-section={section}
       className={className}
       onFocus={(event) => reveal(event.currentTarget, event.target.closest("a"))}
     >

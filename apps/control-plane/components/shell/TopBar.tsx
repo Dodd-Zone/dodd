@@ -11,8 +11,7 @@
 // the page's name (pageName in lib/nav.ts), so the HTML always has its h1 and the bar is never
 // empty. The move happens in a layout effect, before the browser paints.
 //
-// The title names the page: Tasks, Library, Feed, not the destination it belongs to. On a wide window
-// the tab row begins with the destination's name, so that the page's name doesn't stand twice, one right under the other.
+// The title names the page: Tasks, Library, Feed, not the destination it belongs to.
 // Review is titled Review on both of its tabs.
 //
 // On a phone (760px and below; component sheet 0009, frames 0039 and 0040, app/styles/dodd-phone.css)
@@ -168,7 +167,7 @@ export function DestinationTabs({ nav, address, badges, atLeast, awaiting = [] }
   const current = activePageId(dest.children, address);
   // A page with a trail (/tasks/settings, /packs/<pack>) hides them: the trail, or Back on a phone, is its way out (dodd-topbar.css).
   return (
-    <TabStrip className="dodd-tabs" label={`${dest.label} pages`} current={current} section={pageName(nav, address) === dest.label ? undefined : dest.label}>
+    <TabStrip className="dodd-tabs" label={`${dest.label} pages`} current={current}>
       {dest.children.map((p) => {
         const n = badges[p.id];
         // While the count is on its way, a figure space: as wide as a digit, nothing to see or read.
