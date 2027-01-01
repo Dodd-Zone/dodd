@@ -143,6 +143,7 @@ export interface UpdateSummary {
   changesAsked?: ChangesAsked;
 }
 export type { ChangesAsked, Heads };
+export { addProject, folderAt, folderBehind, folderMeets, isNetworkOrDevicePath, type AddProjectOptions } from "./add-project.ts";
 /** The owner's decision not to apply an update. `reason`: null without one. `by`: "me" from the dashboard's own page, else null. */
 export interface UpdateDecline { at: string; reason: string | null; by: string | null;
   /** It was declined after applying it had begun: says so, in one sentence. */

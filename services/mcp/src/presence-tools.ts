@@ -11,6 +11,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { ago, isSessionId, listPresence, NOTE_MAX, setPresenceNote, type PresenceRow } from "@dodd/core-lib/presence";
 import { appendNotice } from "@dodd/core-lib/notices";
+import type { TaskStore } from "@dodd/tasks";
 
 /** notice_send's text cap (design section 5): one line, at most this many characters. */
 export const NOTE_TEXT_MAX = 300;
@@ -40,7 +41,39 @@ export function resolveTarget(stateDir: string, to: string, now: number): Target
   return { kind: "session", session: hits[0].session };
 }
 
+/** A task key (ATLAS-12), as @dodd/tasks reads one. An id (T-0042) is not one. */
+const TASK_KEY_RE = /^[A-Z][A-Z0-9]{1,9}-\d+$/;
+const TASK_ID_RE = /^T-\d{4,}$/;
+
+/**
+ * What presence_set stores for `task`: a key becomes its task's id, because whoever
+ * reads the record (where a session log goes) knows tasks by id only. An id in small
+ * letters gets its capital. Anything else is kept as given. `error` when the key does not name exactly one task;
+ * `find` says there how to look one up. `dodd log write --task` reads a key the same way.
+ */
+export function presenceTask(store: Pick<TaskStore, "idOf" | "listFromDisk">, ref: string, find = "find the task with task_list and pass its key or id"): { task: string } | { error: string } {
+  const key = ref.trim().toUpperCase();
+  if (TASK_ID_RE.test(key)) return { task: key };
+  if (!TASK_KEY_RE.test(key)) return { task: ref };
+  const id = store.idOf(key);
+  const tasks = store.listFromDisk();
+  if (id === key) {
+    const broken = tasks.filter((t) => t.broken && !t.key).map((t) => `content/${t.path}`);
+    const hint = broken.length ? `repair ${broken.join(", ")}, which may carry it, or pass the task's id` : find;
+    return { error: `no task has the key ${key}: ${hint}; nothing was written` };
+  }
+  const same = tasks.filter((t) => t.key === key), ids = same.map((t) => t.id).sort();
+  if (new Set(ids).size < ids.length) {
+    const files = same.map((t) => `content/${t.path}`).sort();
+    return { error: `${files.length} task files carry the key ${key}, and an id stands in more than one of them (${files.join(", ")}): give each task its own id and key; nothing was written` };
+  }
+  if (ids.length > 1) return { error: `${ids.length} tasks carry the key ${key} (${ids.join(", ")}): pass the id of the one you mean; nothing was written` };
+  return { task: id };
+}
+
 export interface PresenceDeps {
+  /** The task store, to find a task named by its key. */
+  tasks: () => Pick<TaskStore, "idOf" | "listFromDisk">;
   /** The leak scan's --text rules over a text (leak-scan.ts). */
   scan: (text: string) => { findings: number; lines: string[] } | Promise<{ findings: number; lines: string[] }>;
   now?: () => number;
@@ -111,7 +144,7 @@ export function registerPresenceTools(server: McpServer, stateDir: string, deps:
     {
       title: "Say what this session is doing",
       description:
-        `Set this session's line in the working-now feed, for other sessions and the user: doing (what you are working on), committed (what you committed or pushed), next (the next items), task (a task id), parent (the session that started this one). Each is one line, at most ${NOTE_MAX} characters; null or "" clears a field, a field left out is kept. Never put secrets or prompt text in it: the text is leak-scanned and a finding refuses the write. Pass session_id (this session's id, CLAUDE_CODE_SESSION_ID; a Codex session passes its own).`,
+        `Set this session's line in the working-now feed, for other sessions and the user: doing (what you are working on), committed (what you committed or pushed), next (the next items), task (a task id or key), parent (the session that started this one). Each is one line, at most ${NOTE_MAX} characters; null or "" clears a field, a field left out is kept. Never put secrets or prompt text in it: the text is leak-scanned and a finding refuses the write. Pass session_id (this session's id, CLAUDE_CODE_SESSION_ID; a Codex session passes its own).`,
       inputSchema: {
         session_id: z.string().optional().describe("This session's id. Default: CLAUDE_CODE_SESSION_ID of the MCP server's environment."),
         harness: z
@@ -122,7 +155,7 @@ export function registerPresenceTools(server: McpServer, stateDir: string, deps:
         doing: z.string().nullable().optional(),
         committed: z.string().nullable().optional(),
         next: z.string().nullable().optional(),
-        task: z.string().nullable().optional().describe("A task id, e.g. T-0062."),
+        task: z.string().nullable().optional().describe("A task id (e.g. T-0062) or its key (e.g. ATLAS-12); stored as the id."),
         parent: z.string().nullable().optional().describe("The session id of the session that started this one."),
       },
     },
@@ -141,8 +174,14 @@ export function registerPresenceTools(server: McpServer, stateDir: string, deps:
         }
         if (scan.findings) return fail("refused: the leak scan found something in the text. Rewrite it without these, then set it again.", { findings: scan.lines });
       }
+      let task = a.task;
+      if (task) {
+        const found = presenceTask(deps.tasks(), task);
+        if ("error" in found) return fail(found.error);
+        task = found.task;
+      }
       const harness = a.harness ?? deps.defaultHarness ?? process.env.DODD_HARNESS ?? "claude-code";
-      const rec = setPresenceNote(stateDir, session, { doing: a.doing, committed: a.committed, next: a.next, task: a.task, parent: a.parent }, { harness, now: now() });
+      const rec = setPresenceNote(stateDir, session, { doing: a.doing, committed: a.committed, next: a.next, task, parent: a.parent }, { harness, now: now() });
       return ok({ session: session.slice(0, 8), note: rec.note ?? null, task: rec.task ?? null, parent: rec.parent ?? null });
     },
   );

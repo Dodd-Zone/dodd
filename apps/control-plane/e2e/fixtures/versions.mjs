@@ -2,6 +2,7 @@
 // tags, as an installed pack is. Made-up names only; nothing here has a remote.
 import fs from "node:fs";
 import path from "node:path";
+import { writeRules } from "./core-rules.mjs";
 import { ownGit } from "./own-git.mjs";
 
 const CORE = JSON.parse(fs.readFileSync(new URL("../../../../package.json", import.meta.url), "utf8")).version;
@@ -68,6 +69,7 @@ export function writeVersions(ws) {
       module: "requires:\n  secrets: [FX_TREES_TOKEN]\nconfig:\n  keepDays: { default: 14 }\n",
     }),
   ];
+  writeRules(ws);
   put(path.join(ws, "dodd.config.yaml"), `moduleRoots:\n${roots.join("")}jobs:\n  tree-scan: { enabled: true }\n`);
   writeOff(ws, "notes");
   put(path.join(ws, "content", "README.md"), "# Made-up workspace\n");

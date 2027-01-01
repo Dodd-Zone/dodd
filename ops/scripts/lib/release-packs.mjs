@@ -204,6 +204,7 @@ export async function releasePackEvidence({ ws, prodCore, target, ref, log = () 
   } catch (error) {
     // The log stays on this PC, so it may say which folder it was. The PR body does not.
     log(`  Pack compatibility check failed (${error.code ?? error.name}${error.path ? ` at ${error.path}` : ''})`);
-    return evidence(check, 'failed', `${candidate}: blocked (could not inspect pack inputs)`);
+    // It broke off, so --finish has to ask as well (unchecked).
+    return { ...evidence(check, 'failed', `${candidate}: blocked (could not inspect pack inputs)`), unchecked: true };
   }
 }

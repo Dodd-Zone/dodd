@@ -18,10 +18,12 @@ import { fileURLToPath } from "node:url";
 import { freePorts } from "./lib/free-port.mjs";
 import { childEnv, createSupervisor, httpJson, sleep } from "./lib/service-supervisor.mjs";
 import { mcpRole, standinRole, writeFixtureWorkspace } from "./lib/service-roles.mjs";
+import { startupEnvironments } from "./start-dashboard.mjs";
 import { DASHBOARD_PORT, mcpServiceFor, productionMcpPlan, productionRoles, startSupervised } from "./lib/supervised-start.mjs";
 import { isPidAlive } from "./pack-services.mjs";
+import { childEnv as programEnv, OFF_FOR_WEB, restartEnv } from "../../packages/core-lib/src/child-process.mjs";
 import { buildHealthReport, collectHealth } from "../../packages/core-lib/src/service-health.mjs";
-import { derivedMcpPort, mcpEnvironmentFor, mcpPortFor, mcpPortProblem, mcpPortSentence, parseMcpPort, plannedMcpPort, runsMcpServer } from "../../packages/core-lib/src/mcp-ports.mjs";
+import { derivedMcpPort, mcpEnvironmentFor, mcpPortFor, mcpPortProblem, mcpBridgePortSentence, mcpPortSentence, parseMcpPort, plannedMcpPort, resolveMcpBridgePort, runsMcpServer } from "../../packages/core-lib/src/mcp-ports.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const FAST = { baseMs: 100, maxMs: 400, maxFailures: 3, stableMs: 60000 };
@@ -97,6 +99,7 @@ try {
   check("runsMcpServer: 38472 always; a moved port only bound and outside 38472-38475",
     runsMcpServer(38472, {}) && runsMcpServer(48472, { DODD_MCP_PORT: " 48474 ", DODD_MCP_PORT_FOR: "48472" }) && !runsMcpServer(48472, { DODD_MCP_PORT: "48474" }) && !runsMcpServer(48472, {}));
   check("an invalid DODD_MCP_PORT is refused with its reason", /invalid DODD_MCP_PORT/.test(plan({ DODD_MCP_PORT: "80" }).reason ?? "") && !plan({ DODD_MCP_PORT: "80" }).quiet);
+  check("... and one that is the dashboard's names both services and the setting", /MCP server and the dashboard want the same port 38472.*DODD_MCP_PORT/.test(plan({ DODD_MCP_PORT: "38472" }).reason ?? ""), plan({ DODD_MCP_PORT: "38472" }).reason);
   // Why there is none, for a person: exactly when a DODD_MCP_PORT that counts here is what leaves the dashboard without a server.
   const why = (value, port = 48000, more = {}) => mcpPortProblem({ DODD_MCP_PORT: value, ...more }, port);
   for (const value of ["abc", "0", "-1", "80", "1023", "65536", "70000", "41 950", "0xBB82"]) for (const port of [38472, 48000]) check(`mcpPortProblem: '${value}' beside ${port}`, why(value, port) === "invalid-port", why(value, port));
@@ -105,7 +108,10 @@ try {
   check("mcpPortProblem: none for a good, an empty or no value, one bound to another dashboard, or with the server off",
     [why("40000"), why(" 40000 "), why(""), why("  "), why(undefined), why("abc", 48000, { DODD_MCP_PORT_FOR: "38472" }), why("abc", 48000, { DODD_MCP_HTTP: "0" }), why(undefined, 38473)].every((x) => x === null));
   check("mcpPortProblem: the same after dodd start has bound it", ["abc", "80", "38474", "48000", "40000"].every((v) => mcpPortProblem(mcpEnvironmentFor({ DODD_MCP_PORT: v }, 48000), 48000) === why(v)));
-  check("each code has one sentence with what to do", ["invalid-port", "dashboard-port", "reserved-port", "port-in-use", "other-workspace"].every((c) => /^The MCP server does not run, .*; .*DODD_MCP_PORT|^The MCP server does not run, .*unset it/.test(mcpPortSentence(c, 40000)) && !/undefined|null/.test(mcpPortSentence(c))));
+  check("each code has one sentence with what to do", ["invalid-port", "dashboard-port", "reserved-port", "port-in-use", "other-workspace", "other-dashboard"].every((c) => /dodd log write/.test(mcpPortSentence(c)) && /^The MCP server does not run, .*; .*DODD_MCP_PORT|^The MCP server does not run, .*unset it/.test(mcpPortSentence(c, 40000)) && !/undefined|null/.test(mcpPortSentence(c))));
+  const bridge = (env) => (resolveMcpBridgePort(env) === undefined ? mcpBridgePortSentence(env) : null);
+  check("a bridge port that another Dodd service wants: both are named, and the setting", /MCP bridge and the MCP server/.test(bridge({ DODD_MCP_PORT: "38475" })) && /MCP bridge and the dashboard/.test(bridge({ DODD_MCP_BRIDGE_PORT: "38472" }))
+    && /not a port number/.test(bridge({ DODD_MCP_BRIDGE_PORT: "80" })) && bridge({}) === null && [bridge({ DODD_MCP_PORT: "38475" }), bridge({ DODD_MCP_BRIDGE_PORT: "80" })].every((s) => /set DODD_MCP_BRIDGE_PORT to a free port$/.test(s)));
   const healthOf = async (env) => (await collectHealth({ workspace: ws, dashboardDir: ws, version: "1.0.0", embedded: null, mcpPort: 1, env: { DODD_DASHBOARD_PORT: "48000", ...env } })).roles.mcp;
   const told = await healthOf(mcpEnvironmentFor({ DODD_MCP_PORT: "abc" }, 48000));
   check("health carries the code beside the reason it had, never the value", told.portProblem === "invalid-port" && told.state === "down" && told.reason === "no-answer" && !JSON.stringify(told).includes("abc"), JSON.stringify(told));
@@ -132,6 +138,45 @@ try {
   check("mcp plan: --http on its port for this workspace, tied to the launcher", mp.args.slice(1).join(" ") === `--http --port 41234 --ws ${ws} --parent-pid 4242` && on[1].port === 41234, mp.args.join(" "));
   check("mcp plan: the launcher's environment without bridge credentials, dashboard URL on the web port", mp.baseEnv === helperEnv && !("DODD_MCP_BRIDGE_TOKEN" in mp.baseEnv) && mp.env.DODD_DASHBOARD_URL === `http://127.0.0.1:${DASHBOARD_PORT}`);
   check("DODD_SCHEDULER=0 keeps MCP: web and mcp", productionRoles({ coreRoot: CORE, workspace: ws, dashboardEnv: { ...dashboardEnv, DODD_SCHEDULER: "0" }, helperEnv, mcp: { port: 41234 } }).map((r) => r.name).join() === "web,mcp");
+
+  // Update now and Restart: the web process's environment goes to the updater, which starts Dodd with it.
+  const start = (env) => {
+    const mcp = mcpServiceFor({ env, coreRoot: CORE, workspace: ws, port: DASHBOARD_PORT });
+    const roles = productionRoles({ coreRoot: CORE, workspace: ws, dashboardEnv: env, helperEnv: env, mcp });
+    const web = roles[0].build({});
+    // As the supervisor makes it (service-supervisor.mjs roleEnv).
+    return { roles: roles.map((r) => r.name).join(), web: programEnv({ env: { ...web.baseEnv, ...web.env }, inherited: web.baseEnv }).env };
+  };
+  const switches = (env) => ["DODD_SCHEDULER", "DODD_MCP_HTTP"].map((n) => env[n] ?? "-").join();
+  for (const [what, own, roles] of [
+    ["nothing turned off", {}, "web,mcp,scheduler"],
+    ["DODD_SCHEDULER=0", { DODD_SCHEDULER: "0" }, "web,mcp"],
+    ["DODD_MCP_HTTP=0", { DODD_MCP_HTTP: "0" }, "web,scheduler"],
+    ["both turned off", { DODD_SCHEDULER: "0", DODD_MCP_HTTP: "0" }, "web"],
+  ]) {
+    let env = { DODD_HOME: ws, PATH: "p", ...own };
+    const seen = [], handed = [];
+    for (let press = 0; press < 3; press++) {
+      const now = start(env);
+      seen.push(now.roles);
+      check(`${what}, start ${press + 1}: web itself runs no scheduler and no MCP server`, switches(now.web) === "0,0", switches(now.web));
+      env = restartEnv(ws, CORE, now.web);
+      handed.push(switches(env), switches(programEnv({ env: now.web, program: "claude", inherited: now.web }).env));
+    }
+    check(`${what}: the same roles after the button, and after a second time`, seen.every((r) => r === roles), seen.join(" | "));
+    check(`${what}: the updater, and a job or an agent that the dashboard starts, get only the owner's own`, handed.every((h) => h === switches(own)) && !(OFF_FOR_WEB in env), handed.join(" | "));
+  }
+  // A note that the shell holds is no note of this start: it hides nothing and turns nothing on.
+  for (const note of ["PATH,DODD_HOME,DODD_FIXTURE_NAME", "DODD_SCHEDULER,DODD_MCP_HTTP"]) {
+    const shell = { DODD_HOME: ws, PATH: "p", DODD_FIXTURE_NAME: "f", [OFF_FOR_WEB]: note };
+    const kept = (env) => env.PATH === "p" && env.DODD_HOME === ws && env.DODD_FIXTURE_NAME === "f";
+    check(`a shell's ${OFF_FOR_WEB}=${note} hides no other name from a program`, kept(programEnv({ env: shell }).env) && kept(restartEnv(ws, CORE, shell)));
+    const { dashboardEnv: env, helperEnv: helper } = startupEnvironments(shell);
+    const again = restartEnv(ws, CORE, start(env).web);
+    check(`a shell's ${OFF_FOR_WEB}=${note}: the scheduler and the MCP server come back after the button`, switches(again) === "-,-" && kept(again) && !(OFF_FOR_WEB in helper), switches(again));
+    const off = startupEnvironments({ ...shell, DODD_SCHEDULER: "0", DODD_MCP_HTTP: "0" }).dashboardEnv;
+    check(`a shell's ${OFF_FOR_WEB}=${note}: what the owner turned off stays off without the supervisor`, switches(programEnv({ env: off, inherited: shell }).env) === "0,0");
+  }
   let threw = false;
   try { mcpRole({ coreRoot: CORE, workspace: ws, port: 38474, dashboardPort: 41000 }); } catch { threw = true; }
   check("an isolated mcp role still refuses a reserved port", threw);

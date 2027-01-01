@@ -6,11 +6,14 @@ import "server-only";
 
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
+import { execFile } from "@dodd/core-lib/child-process";
 import { effectiveJob, isJobEnabled, isSeedRecord, jobSources, loadWorkspaceConfig, lockBusy } from "@dodd/jobs";
 import type { ResolvedRoadmap } from "@dodd/roadmaps";
 import { addDays, categoryOfTask, isOpen } from "@dodd/tasks/derive";
 import type { LoadedSettings, Task } from "@dodd/tasks";
 import { CONTENT_ROOT, ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
+import type { PushStop } from "@/lib/content-push";
 import { reuseWhileUnchanged } from "@/lib/content-watch";
 import { roadmapsNow } from "@/lib/data/roadmaps";
 import { contributions, shutModules } from "@/lib/data/contributions";
@@ -120,6 +123,8 @@ export interface OverviewHealth {
   packs: { names: string[]; /** Names with the newer release. Null: the releases of a pack aren't known. */ behind: string[] | null; /** A pack or module may be missing. */ partial: boolean } | null;
   /** When the last backup finished; `none`: there is no record of one. */
   backup: { at: string } | "none" | null;
+  /** The last push of the content was stopped on purpose or failed, and none went well since. */
+  push: PushStop | null;
 }
 
 /** The names of two sources that the counts need too. */
@@ -144,6 +149,7 @@ export async function readHealth(now: Date): Promise<{ health: OverviewHealth; u
       return readPacks(now.getTime(), unread);
     }),
     backup: await ask("Backups", "The record of backups can't be read.", readBackup),
+    push: await readPushStop(),
   };
   return { health, unread };
 }
@@ -209,6 +215,22 @@ function readBackup(): OverviewHealth["backup"] {
   if (!last) return "none";
   if (Number.isNaN(Date.parse(last.finishedAt ?? ""))) throw new Error("no time");
   return { at: last.finishedAt! };
+}
+
+/** What commit-content.mjs wrote down when it stopped a push or one failed. A record that is missing, damaged or without a reason (one
+ *  failure that can pass by itself) says nothing. A push made by hand leaves it there, but Git notes each push from this folder in the
+ *  log of origin/main. */
+async function readPushStop(): Promise<PushStop | null> {
+  try {
+    const { at, why, files, more } = JSON.parse(fs.readFileSync(path.join(STATE_ROOT, "cache", "content-push-stop.json"), "utf8")) as Record<string, unknown>;
+    if (typeof at !== "string" || Number.isNaN(Date.parse(at)) || typeof why !== "string") return null;
+    const log = await promisify(execFile)("git", ["reflog", "show", "--date=unix", "--format=%gd %gs", "-n", "1000", "refs/remotes/origin/main"], { cwd: WORKSPACE_ROOT, timeout: 5000, windowsHide: true }).catch(() => ({ stdout: "" }));
+    const pushed = /@\{(\d+)\} update by push$/m.exec(String(log.stdout))?.[1];
+    if (pushed && Number(pushed) * 1000 > Date.parse(at)) return null;
+    return { why, files: Array.isArray(files) ? files.filter((f) => typeof f === "string") : [], more: Number.isSafeInteger(more) && Number(more) > 0 ? Number(more) : 0 };
+  } catch {
+    return null;
+  }
 }
 
 // ---- Since yesterday

@@ -32,10 +32,11 @@ import path from "node:path";
 import { LOOPBACK_HOST, createSupervisor } from "./service-supervisor.mjs";
 import { mcpRole, packServiceRole, probeWebHealth, schedulerRole } from "./service-roles.mjs";
 import { isManagedMcpPort, mcpPortFor, runsMcpServer } from "../../../packages/core-lib/src/mcp-ports.mjs";
+import { andNames, installedNeeds, OFF_FOR_WEB } from "../../../packages/core-lib/src/child-process.mjs";
 import { discoverServices } from "../pack-services.mjs";
 import { coreDist } from "../../../packages/core-lib/src/core-dist.mjs";
 import { dashboardEnvironment } from './launch-port.mjs';
-import { nextWebCommand } from './next-project.mjs';
+import { WEB_END, nextWebCommand } from './next-project.mjs';
 
 export const DASHBOARD_PORT = 38472;
 /** `next dev` compiles on first request; the first /api/health can take minutes on a cold cache. */
@@ -58,7 +59,8 @@ export function productionMcpPlan({ env, coreRoot, workspace, port, exists = fs.
   if (!runsMcpServer(port, env)) return { run: false, quiet: true, reason: `port ${port} is not the prod dashboard (${DASHBOARD_PORT}) or an install moved with dodd start --port; the shared MCP server stays with it` };
   // The port doctor and `dodd start --plan` report: an inherited port bound to another dashboard never binds here.
   const mcpPort = mcpPortFor(env, port);
-  if (mcpPort === null || !isManagedMcpPort(mcpPort) || mcpPort === port) return { run: false, reason: `invalid DODD_MCP_PORT (${env.DODD_MCP_PORT?.trim() ?? "none for this port"})` };
+  if (mcpPort === port) return { run: false, reason: `the MCP server and the dashboard want the same port ${port}: unset DODD_MCP_PORT or set it to a free port` };
+  if (mcpPort === null || !isManagedMcpPort(mcpPort)) return { run: false, reason: `invalid DODD_MCP_PORT (${env.DODD_MCP_PORT?.trim() ?? "none for this port"})` };
   if (!exists(path.join(workspace, "content"))) return { run: false, reason: "workspace has no content/ folder" };
   if (!exists(path.join(coreRoot, "services", "mcp", "bin", "dodd-mcp.mjs"))) return { run: false, reason: "the MCP server script is missing" };
   return { run: true, port: mcpPort };
@@ -79,12 +81,23 @@ export function mcpServiceFor({ env, coreRoot, workspace, port, echo = null }) {
   return { port: plan.port };
 }
 
+const BRIDGE_NAMES = ["DODD_MCP_BRIDGE_TOKEN", "DODD_MCP_BRIDGE_HEADERS"];
+
 /**
  * The production roles: web, the shared MCP server when `mcp` ({ port }) is given, the scheduler unless
  * DODD_SCHEDULER=0, and one role per pack service given. Pure.
  */
 export function productionRoles({ coreRoot, workspace, dashboardEnv, helperEnv, port = DASHBOARD_PORT, dist = "source", webReadyTimeoutMs = WEB_READY_TIMEOUT_MS, webCommand = null, services = [], rediscover = null, mcp = null }) {
   const dashboard = path.join(coreRoot, "apps", "control-plane");
+  const started = () => {
+    // dist "artifact": `next start` on the shipped build (lib/next-project.mjs nextWebCommand).
+    const command = webCommand ?? nextWebCommand(dashboard, dashboardEnvironment(dashboardEnv, port, dist), port, dist);
+    return { ...command, args: [...WEB_END.args, ...command.args] };
+  };
+  // The scheduler (and the MCP server, once the supervisor owns it) is its own role; the dashboard keeps its bridge.
+  const off = ["DODD_SCHEDULER", ...(mcp ? ["DODD_MCP_HTTP"] : [])];
+  // Those that the owner did not turn off themselves: they are for this process only.
+  const offForWeb = off.filter((name) => dashboardEnv[name] !== "0").join(",");
   const web = {
     name: "web",
     kind: "web",
@@ -93,11 +106,10 @@ export function productionRoles({ coreRoot, workspace, dashboardEnv, helperEnv, 
     verifiable: false, // an HTTP answer cannot prove which pid owns the listener
     readyTimeoutMs: webReadyTimeoutMs,
     build: () => ({
-      // dist "artifact": `next start` on the shipped build (lib/next-project.mjs nextWebCommand).
-      ...(webCommand ?? nextWebCommand(dashboard, dashboardEnvironment(dashboardEnv, port, dist), port, dist)),
+      ...started(),
       baseEnv: dashboardEnv,
-      // The scheduler (and the MCP server, once the supervisor owns it) is its own role; the dashboard keeps its bridge.
-      env: { ...dashboardEnvironment(dashboardEnv, port, dist), DODD_HOME: workspace, DODD_SCHEDULER: "0", ...(mcp ? { DODD_MCP_HTTP: "0" } : {}) },
+      needs: () => andNames(installedNeeds(workspace, coreRoot, { env: dashboardEnv }), BRIDGE_NAMES),
+      env: { ...dashboardEnvironment(dashboardEnv, port, dist), DODD_HOME: workspace, ...Object.fromEntries(off.map((name) => [name, "0"])), [OFF_FOR_WEB]: offForWeb, ...WEB_END.env },
     }),
     probe: () => probeWebHealth(port),
   };
@@ -107,7 +119,7 @@ export function productionRoles({ coreRoot, workspace, dashboardEnv, helperEnv, 
   const mcpRoles = mcp ? [mcpRole({ coreRoot, workspace, port: mcp.port, dashboardPort: port, production: true, baseEnv: helperEnv })] : [];
   if (dashboardEnv.DODD_SCHEDULER === "0") return [web, ...mcpRoles, ...packs];
   const base = schedulerRole({ workspace, allowLiveJobs: true });
-  const scheduler = { ...base, build: (ctx) => ({ ...base.build(ctx), baseEnv: helperEnv }) };
+  const scheduler = { ...base, build: (ctx) => ({ ...base.build(ctx), baseEnv: helperEnv, needs: () => installedNeeds(workspace, coreRoot, { env: helperEnv }) }) };
   return [web, ...mcpRoles, scheduler, ...packs];
 }
 
@@ -203,6 +215,6 @@ export async function startSupervised({ coreRoot, dashboardEnv, helperEnv, port,
     if (stopWhy) return await stoppedResult();
     detach();
     await supervisor?.stop().catch(() => {});
-    return { mode: "fallback", reason: e?.code === "supervisor-already-running" ? "another supervisor runs this workspace" : `supervisor failed: ${e?.message ?? e}` };
+    return { mode: "fallback", reason: e?.code === "supervisor-already-running" ? e.message : `supervisor failed: ${e?.message ?? e}` };
   }
 }

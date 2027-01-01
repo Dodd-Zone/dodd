@@ -34,7 +34,7 @@ const stateFile = path.join(tmp, 'state.json');
 const TOKEN = 'ghs_selftesttoken0123456789';
 const tokenScript = path.join(tmp, 'token.mjs');
 fs.writeFileSync(tokenScript, `process.stdout.write('${TOKEN}\\n');`);
-const base = { ...process.env, DODD_GH_BIN: path.join(HERE, 'fixtures', 'council-gh-stub.mjs'), STUB_STATE: stateFile, STUB_TOKEN: TOKEN, STUB_USERS_NEED_TOKEN: '1', DODD_COUNCIL_APP_ID: '9001', DODD_COUNCIL_APP_BOT_ID: '5001', DODD_COUNCIL_APP_BOT: 'council-app[bot]', DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, tokenScript]) };
+const base = { ...process.env, DODD_GH_BIN: path.join(HERE, 'fixtures', 'council-gh-stub.mjs'), STUB_STATE: stateFile, STUB_EXPECTS: TOKEN, STUB_USERS_NEED_APP: '1', DODD_COUNCIL_APP_ID: '9001', DODD_COUNCIL_APP_BOT_ID: '5001', DODD_COUNCIL_APP_BOT: 'council-app[bot]', DODD_COUNCIL_APP_TOKEN_CMD: JSON.stringify([process.execPath, tokenScript]) };
 for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'STUB_FAIL', 'DODD_MODULE_CONFIG', 'DODD_COUNCIL_REPO', 'DODD_COUNCIL_AUTHOR_APP_ID', 'DODD_WORKSPACE_ROOT', 'STUB_CREATOR', 'STUB_CREATOR_ID']) delete base[k];
 const put = (st) => fs.writeFileSync(stateFile, JSON.stringify({ posts: [], statuses: {}, subjects: [], prs: {}, ...st }));
 const get = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
@@ -390,7 +390,9 @@ const cfg = fs.readFileSync(path.join(HERE, '..', '..', 'modules', 'updates', 'j
 const manifest = fs.readFileSync(path.join(HERE, '..', '..', 'modules', 'updates', 'dodd.module.yaml'), 'utf8');
 check('job: a node job (model none, no Claude tokens) that runs this script from the core root', /^runner: node$/m.test(cfg) && /^model: none$/m.test(cfg) && /ops\/scripts\/council-queue-reporter\.mjs/.test(cfg) && /^  base: code$/m.test(cfg), cfg);
 check('job: ships disabled and is scheduled every minute (a queue check waits for it)', /^enabled: false$/m.test(cfg) && /^cron: "\*\/1 \* \* \* \*"/m.test(cfg) && /^managedBy: jobs$/m.test(cfg), cfg);
-check('the module config declares the repository, the app id, the bot id and login, the token command and the authoring app id, with no default app', ['councilRepo', 'councilAppId', 'councilAppBotId', 'councilAppBot', 'councilAppTokenCommand', 'councilAuthorAppId'].every((k) => manifest.includes(k)) && !/6228417|dodd-agent/.test(manifest), manifest);
+const COUNCIL_KEYS = ['councilRepo', 'councilAppId', 'councilAppBotId', 'councilAppBot', 'councilAppTokenCommand', 'councilAuthorAppId', 'councilSmallChanges'];
+check('the job definition names every setting (repository, app id, bot id and login, token command, authoring app id, small changes), with no default app', COUNCIL_KEYS.every((k) => cfg.includes(k)) && !/6228417|dodd-agent/.test(cfg + manifest), cfg);
+check('...and the settings every install sees do not name them: the job is for maintainers', /^audience: maintainer\b/m.test(cfg) && !/^\s+council\w+:/m.test(manifest), manifest);
 
 console.log(`council-queue-reporter selftest: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

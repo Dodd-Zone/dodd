@@ -3,24 +3,18 @@
 // that was judged). Every other lock stays, whatever its age: a live process, another machine or system, a lock without a
 // process (Dodd up to 0.65.0 wrote an empty file) and one that can't be read.
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { pidHere, dead, place } from "@dodd/core-lib/lock-owner";
 import { readLock, retrying, takeLock, type LockHolder } from "@dodd/core-lib/locks";
 
-/** Where a process id means something. WSL and a container can have this machine's name and other processes; null: it can't be told. */
-function place(): string | null {
-  try { return [process.platform, os.hostname(), ...(process.platform === "linux" ? [fs.readlinkSync("/proc/self/ns/pid")] : [])].join(" "); } catch { return null; }
+/** Whether the lock is still the one taken with this token. One that can't be read may be another's: no. */
+export function holds(file: string, token: string): boolean {
+  try { return (readLock(file) as { token?: unknown } | null)?.token === token; } catch { return false; }
 }
-/** Its process id, when it is one of this machine and system. */
-function pidHere(holder: LockHolder | null): number | null {
-  const { pid, at } = (holder ?? {}) as { pid?: unknown; at?: unknown }, here = place();
-  return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0 && here !== null && at === here ? pid : null;
-}
-function dead(holder: LockHolder): boolean {
-  const pid = pidHere(holder);
-  if (pid === null) return false;
-  try { process.kill(pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
+/** Gives the lock back: never another one's, and a lock that can't be removed doesn't undo what was done under it. */
+export function giveBack(file: string, token: string): void {
+  try { if (holds(file, token)) retrying(() => fs.rmSync(file)); } catch { /* its process is named in it */ }
 }
 
 /** Takes the lock and returns how to give it back, or says why it is busy and what to do. */
@@ -29,12 +23,7 @@ export function takeUpdateLock(file: string): { release: () => void } | { busy: 
   let holder: LockHolder | null = null;
   try {
     const taken = takeLock(file, { pid: process.pid, at: place(), token }, { isStale: dead });
-    if (taken.ok) {
-      return { release: () => {
-        // Never another one's lock, and a lock that can't be removed doesn't undo what was done under it.
-        try { if ((readLock(file) as { token?: unknown } | null)?.token === token) retrying(() => fs.rmSync(file)); } catch { /* its process is named in it */ }
-      } };
-    }
+    if (taken.ok) return { release: () => giveBack(file, token) };
     holder = taken.holder;
   } catch { /* it can't be read or made */ }
   const remove = `remove .dodd/knowledge-updates/${path.basename(file)} and try again.`, pid = pidHere(holder);

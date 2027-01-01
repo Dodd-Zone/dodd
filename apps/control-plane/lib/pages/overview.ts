@@ -12,6 +12,7 @@ import { WORKSPACE_ROOT } from "@/lib/config";
 import { loadCounts, tasksOpen } from "@/lib/data/counts";
 import { SOURCE_GAPS } from "@/lib/data/contributions";
 import { CONFIG, configError, readComing, readDone, readHealth, RUNS, type ComingItem, type DoneItem, type OverviewHealth, type Unread } from "@/lib/data/overview";
+import { readFirstSteps, type FirstSteps } from "@/lib/data/first-steps";
 import { loadProjects, type ProjectsRead } from "@/lib/data/projects";
 import { taskStore, workspaceTimeZone, workspaceToday } from "@/lib/data/tasks";
 import { frameSent } from "@/lib/frame-sent";
@@ -54,13 +55,15 @@ export interface OverviewPage {
   health: OverviewHealth;
   /** Null: nothing could be read. */
   done: DoneItem[] | null;
+  /** Null: the workspace is in use. */
+  start: FirstSteps | null;
   missing: Partial<Record<OverviewPart, Unread>>;
 }
 
 const none = (): OverviewNumber => ({ value: null, partial: false, note: "", days: [] });
 const blank: OverviewPage = {
   timeZone: "UTC", waiting: none(), overdue: none(), dueToday: none(), failing: { ...none(), latest: null }, projects: null, coming: null, flow: null,
-  health: { jobs: null, packs: null, backup: null }, done: null, missing: {},
+  health: { jobs: null, packs: null, backup: null, push: null }, done: null, start: null, missing: {},
 };
 
 /** `unread`: sources of this number that can't be read and that the alert doesn't name, so the first words of their reason stand here. */
@@ -154,6 +157,7 @@ export const loadOverviewPage = pageLoader("Overview", blank, async () => {
     flow: flowOf(counts.flow),
     health,
     done: done.items,
+    start: readFirstSteps(),
     missing: {
       numbers: byName([...[...of("tasks"), ...named].map((u) => ({ name: nameOf(u.source), reason: reasonOf(u) })), ...jobs]),
       projects: byName([...lost, ...(read && !read.ok && !lost.length ? [{ name: "Projects", reason: read.error }] : []), ...activity]),

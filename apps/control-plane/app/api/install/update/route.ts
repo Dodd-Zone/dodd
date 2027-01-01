@@ -21,11 +21,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFile, spawn } from "node:child_process";
+import { execFile, restartEnv, spawn } from "@dodd/core-lib/child-process";
+import { windowsPowerShell } from "@dodd/core-lib/program-paths";
 import { promisify } from "node:util";
 import { NextResponse } from "next/server";
 import { writeFileAtomic } from "@dodd/core-lib";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { PORT, ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { runningJob } from "@/lib/data/running-job";
 import { recordNotStarted } from "@/lib/data/update-history";
@@ -33,6 +33,7 @@ import { allowed, stopsJob } from "@/lib/restart-words";
 import { STAGING_REFUSED, isStaging } from "@/lib/staging";
 import { ONE_PACK } from "@/lib/version-rows";
 import { makeLogger } from "@/lib/logger";
+import { maskSecrets } from "@/lib/mask-secrets.mjs";
 
 const run = promisify(execFile);
 const log = makeLogger("install");
@@ -49,7 +50,7 @@ const TOOK_TOO_LONG = "Looking at what an update would do took more than 60 seco
 const NOT_THAT_PLAN = "The answer is not a plan for this pack alone, so nothing was started. The installed core can't update one pack: use Update now.";
 
 async function preflight(only?: string) {
-  const { stdout } = await run(process.execPath, [UPDATER, "--check", "--ws", WORKSPACE_ROOT, "--core", ROOT, "--port", String(PORT), ...(only ? ["--only", only] : [])], { cwd: ROOT, windowsHide: true, timeout: 60_000, env: withoutMcpBridgeCredentials(process.env) })
+  const { stdout } = await run(process.execPath, [UPDATER, "--check", "--ws", WORKSPACE_ROOT, "--core", ROOT, "--port", String(PORT), ...(only ? ["--only", only] : [])], { cwd: ROOT, windowsHide: true, timeout: 60_000, env: restartEnv(WORKSPACE_ROOT, ROOT) }) // it fetches the core and the packs, as the update does
     // What a killed call says is only its command line.
     .catch((e: Error & { killed?: boolean }) => { throw e.killed ? new Error(TOOK_TOO_LONG) : e; });
   return JSON.parse(stdout) as { plan: { upToDate?: boolean; only?: string; error?: string; blockers?: string[]; planId?: string; core?: { current: string; target: string | null }; packs?: { name: string; current: string; target: string | null }[] }; blockers: string[]; mcpServers?: number[]; mcpOnly?: boolean };
@@ -71,7 +72,7 @@ export async function GET(req: Request) {
   try {
     return NextResponse.json({ ...(await preflight(only)), status: readStatus(), staging: isStaging() });
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message.split("\n")[0], status: readStatus() }, { status: 500 });
+    return NextResponse.json({ error: maskSecrets((e as Error).message.split("\n")[0]), status: readStatus() }, { status: 500 });
   }
 }
 
@@ -92,7 +93,7 @@ export async function POST(req: Request) {
   const only = restartOnly ? undefined : body.only === null ? null : onlyPack(body.only);
   if (only === null) return NextResponse.json({ error: NOT_A_PACK }, { status: 400 });
   if (!restartOnly) {
-    const pre = await preflight(only).catch((e: Error) => ({ error: e.message }));
+    const pre = await preflight(only).catch((e: Error) => ({ error: maskSecrets(e.message) }));
     if ("error" in pre) return NextResponse.json({ error: pre.error }, { status: 500 });
     if (pre.plan.error) return NextResponse.json({ error: pre.plan.error }, { status: 409 });
     if (only && pre.plan.only !== only) return NextResponse.json({ error: NOT_THAT_PLAN }, { status: 409 });
@@ -115,7 +116,8 @@ export async function POST(req: Request) {
   const args = [copy, "--ws", WORKSPACE_ROOT, "--core", ROOT, "--port", String(PORT), "--attempt-id", attempt,
     ...(planId ? ["--expected-plan", planId] : []), ...(restartOnly ? ["--restart-only"] : []), ...(stopMcp ? ["--stop-mcp"] : []), ...(only ? ["--only", only] : []),
   ];
-  const env = withoutMcpBridgeCredentials(process.env);
+  // The updater starts Dodd again, so it gets what the installed modules need, as this dashboard did.
+  const env = restartEnv(WORKSPACE_ROOT, ROOT);
   try {
     if (process.platform === "win32") {
       // WMI starts it as a child of WmiPrvSE, not of this dashboard, so stopping the dashboard's tree leaves it running.
@@ -125,7 +127,7 @@ export async function POST(req: Request) {
       const psFile = path.join(os.tmpdir(), `dodd-update-launch-${Date.now()}.ps1`);
       fs.writeFileSync(psFile, ps);
       try {
-        const { stdout } = await run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", psFile], { windowsHide: true, timeout: 30_000, env });
+        const { stdout } = await run(windowsPowerShell(), ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", psFile], { windowsHide: true, timeout: 30_000, env });
         if (stdout.trim() !== "0") throw new Error(`Win32_Process.Create returned ${stdout.trim()}`);
       } finally {
         fs.rmSync(psFile, { force: true });
@@ -134,8 +136,9 @@ export async function POST(req: Request) {
       spawn(process.execPath, args, { cwd: os.tmpdir(), detached: true, stdio: "ignore", env }).unref();
     }
   } catch (e) {
-    recordNotStarted(attempt, (e as Error).message);
-    return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+    const error = maskSecrets((e as Error).message);
+    recordNotStarted(attempt, error);
+    return NextResponse.json({ error }, { status: 500 });
   }
   log.info("update started", { copy });
   return NextResponse.json({ started: true }, { status: 202 });

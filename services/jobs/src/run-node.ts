@@ -70,6 +70,9 @@ export async function runNodeJob(cfg: JobConfig, ctx: RunContext, opts: RunJobOp
     logPath: opts.logPath,
     env: opts.env,
     signal: opts.signal,
+    needs: opts.needs,
+    secret: opts.secret,
+    foreign: true,
     onSpawn: opts.onSpawn,
   });
   return interpretNodeResult(res);

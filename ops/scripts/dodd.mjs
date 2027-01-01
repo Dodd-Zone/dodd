@@ -13,9 +13,10 @@ import { adapterAction, adapterStatus } from './adapter-action.mjs';
 import { isMainModule } from '../../packages/core-lib/src/is-main.mjs';
 import { withoutMcpBridgeCredentials } from '../../packages/core-lib/src/mcp-bridge-env.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
+import { windowsPowerShell } from '../../packages/core-lib/src/program-paths.mjs';
 import { dashboardEnvironment, parseLaunchPort } from './lib/launch-port.mjs';
-import { conflictingDashboardPort, inspectDashboardOwner, liveDashboardClaim } from './lib/dashboard-ownership.mjs';
-import { alreadyRunning, startBackground, stopBackground, takeStartFlags } from './lib/background.mjs';
+import { conflictingDashboardPort, inspectDashboardOwner, liveDashboardClaim, unseenOwnerHint } from './lib/dashboard-ownership.mjs';
+import { alreadyRunning, askDashboard, startBackground, stopBackground, takeStartFlags } from './lib/background.mjs';
 import { logsCommand, parseLogsArgs } from './lib/logs-command.mjs';
 import { statusCommand } from './lib/status-command.mjs';
 import { COMMANDS, commandHelp, generalHelp, rowOf, unknownCommand, usageProblem, valueProblem } from './lib/command-options.mjs';
@@ -76,7 +77,9 @@ async function mcpTrouble(ws, port) {
   if (at === null || !(await listening(at))) return null;
   const found = await probeMcp(at, ws, { timeoutMs: 2000 }); // one that already serves this workspace is used
   // Asked again: a server that was just ending has left the port by now.
-  return found.live || !(await listening(at)) ? null : mcpPortSentence(found.state === 'foreign' ? 'other-workspace' : 'port-in-use', at);
+  if (found.live || !(await listening(at))) return null;
+  if (found.state === 'foreign') return mcpPortSentence('other-workspace', at);
+  return mcpPortSentence((await askDashboard(ws, at))?.pid ? 'other-dashboard' : 'port-in-use', at);
 }
 /** What is wrong with what was typed, or null; asked before anything else is read or started. */
 function typedWrong(name, argv) {
@@ -164,7 +167,7 @@ export async function main(input) {
     };
     need('node>=22', Number(process.versions.node.split('.')[0]) >= 22, process.versions.node);
     // setup makes the workspace, so it may not exist yet; it takes only an explicit --ws, never DODD_HOME.
-    if (action !== 'setup' && (['start', 'stop', 'open', 'update', 'rollback', 'doctor', 'task-get', 'pack-grant', 'packs', 'logs', 'status'].includes(action) || ws)) {
+    if (action !== 'setup' && (['start', 'stop', 'open', 'update', 'rollback', 'doctor', 'task-get', 'pack-grant', 'packs', 'logs', 'log', 'status'].includes(action) || ws)) {
       if (!ws || !fs.statSync(ws, { throwIfNoEntry: false })?.isDirectory()) throw new Error('workspace-required');
     }
     if (action === 'setup') {
@@ -259,7 +262,7 @@ export async function main(input) {
         const stopPs1 = path.join(app, 'stop-running.ps1');
         const stop = windows ? (fs.existsSync(stopMjs) ? stopMjs : stopPs1) : stopMjs;
         need('dashboard-stopper', fs.existsSync(stop));
-        const stopOwned = () => stop.endsWith('.ps1') ? run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', stop, '-Port', String(port), '-Ws', ws], { env: childEnv })
+        const stopOwned = () => stop.endsWith('.ps1') ? run(windowsPowerShell(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', stop, '-Port', String(port), '-Ws', ws], { env: childEnv })
           : runNode(stop, ['--port', String(port), '--ws', ws], childEnv);
         if (action === 'stop') {
           // The stop half of start: this workspace's owned dashboard on the selected port, nothing else.
@@ -273,14 +276,14 @@ export async function main(input) {
                 const status = stopOwned();
                 for (let i = 0; !background && !status && i < 50 && liveDashboardClaim(ws); i++) await sleep(200);
                 const left = background || status ? null : liveDashboardClaim(ws);
-                if (left) console.error(`The Dodd launcher (pid ${left.owner.pid}) is still starting its dashboard. Stop it with Ctrl+C in its window.`);
+                if (left) console.error(`The Dodd launcher (pid ${left.owner.pid}) is still starting its dashboard. Stop it with Ctrl+C in its window.${unseenOwnerHint(ws)}`);
                 else if (!background && !status) console.log(`Stopped the Dodd launcher for port ${port} (${ws}).`);
                 return left ? 2 : status;
               }
               if (background) return 1;
               const other = elsewhere();
               console.log(other === null ? `Nothing listens on port ${port}: no dashboard to stop.`
-                : `Nothing listens on port ${port}. This workspace's dashboard runs on port ${other}: dodd stop --port ${other}`);
+                : `Nothing listens on port ${port}. This workspace's dashboard runs on port ${other}: dodd stop --port ${other}${unseenOwnerHint(ws)}`);
               return 0;
             }
             // A port of this workspace's supervisor that is not its dashboard's (the MCP role's, say) stops that supervisor.
@@ -298,7 +301,7 @@ export async function main(input) {
       }
       if ((!strategy.entry && strategy.name !== 'staging') || action === 'update') {
         if (!strategy.entry || process.platform === 'win32') {
-          for (const bin of tools.stop) need(bin, available(bin, env));
+          for (const bin of tools.stop) need(path.basename(bin), available(bin, env));
         }
         // A release artifact starts without an install (start-dashboard.mjs) and updates to another
         // verified artifact (upgrade.mjs, lib/versions.mjs prepareArtifactVersion): no pnpm, no git.
@@ -385,6 +388,10 @@ export async function main(input) {
       if (e.launcher && (options.plan || options.args.includes('--json'))) report.reason = launcherSentence(e.launcher);
       else launcher = e.launcher;
     }
+  }
+  if (!planned && action === 'log' && report.code === 'workspace-required') {
+    console.error('dodd: there is no Dodd workspace here. Name its folder with --ws <folder>, or set DODD_HOME. Nothing was written.');
+    return 2;
   }
   // A known option with a wrong value, or two that don't go together.
   if (!planned && /^invalid-(?:.*-arguments|port|open-path|path-option)$/.test(report.code)) {

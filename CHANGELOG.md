@@ -12,6 +12,94 @@ lines written before fragments, which the release keeps.
 
 ## Unreleased
 
+## 0.67.0 (2027-01-01)
+
+- **Added:** Rounds of questions also stand in the History, the brief, the Feed and the numbers of the Overview.
+- **Added:** `dodd log write` saves a session log when an agent has no connection to the Dodd MCP server.
+- **Added:** Dodd installs on Macs with Intel too — releases now have a build for them, as for Apple silicon. Setup needs an npm tool after 0.2.1 for it.
+- **Added:** Versions and updates says of the installed Dodd whether its origin was checked: built by Dodd's release workflow, only on GitHub's list of builds, or not checked.
+- **Added:** Overview says when a push of your content was stopped on purpose, why, and what to do.
+- **Added:** At most 5 new ideas from sessions are offered in Review in any 7 days, as for lesson candidates; the others are held back and come later.
+- **Added:** Three first steps on Overview — a new workspace shows how to connect an agent, add a project and let the agent make the first task. The first two steps are marked done by themselves, and all three go away with your first task, note or other content.
+- **Added:** An agent can add a project: tell it "Add my project at <folder>", and Dodd then knows the project by that folder.
+- **Added:** Overview also says when a push of your content failed: no network, no sign-in, no right to write, or another reason.
+- **Changed:** A new install no longer shows what only the maintainers of Dodd need — the jobs council-queue-reporter and scratch-sweep are in no list until dodd.config.yaml has an entry for them, and the skills ship, branch-protection-audit and gha-quoting-audit moved to the plugin dodd-maintainer. A workspace that runs one of the jobs keeps running it.
+- **Changed:** When Dodd can't tell if a dashboard still runs, the message names the file that blocks the start and says when it is safe to delete it.
+- **Changed:** Dodd starts Windows PowerShell and gh in one fixed way.
+- **Changed:** The log line about settings that Dodd hands on because it can't read some files is short: it names three of the files and how many more, or their folder.
+- **Changed:** Review and the lessons command now say when a waiting lesson candidate has no expiry date and so never expires.
+- **Changed:** The readers of Codex's and Antigravity's sessions were written anew, and a damaged line no longer hides the whole list.
+- **Changed:** When Dodd's MCP server isn't connected, Dodd's rules tell agents not to search for its tools but to say so and edit the files: a new task goes to the Inbox as a note, comments and new projects wait.
+- **Changed:** A new release appears only when its files are built and tested — before, it was public for 10 to 30 minutes without files, or for good when a build failed.
+- **Changed:** Claude Code knows Dodd's rules without asking first: they are now a file in your workspace.
+- **Changed:** The part that reads Claude Code's sessions for the session list was written anew and does the same as before, apart from small differences in a few titles and texts. A line that holds only `null` no longer stops the list, and a word given twice in a search counts once. A subagent started with a slash command has the same title everywhere. The topics of a session can be other words than before.
+- **Changed:** The last lines of setup say how to stop Dodd and start it again without the command dodd, which npx doesn't install, and how to get that command. From a clone they name its own script.
+- **Changed:** The heading of a page is its own name, and search fields and filters have an edge that is easy to see.
+- **Changed:** Dodd's own rules for agents are less than half as long, so each request of a session in the workspace costs at least 1,400 tokens less.
+- **Fixed:** A title that you drop with "Discard changes" is no longer saved when its record became writable again while the question was open.
+- **Fixed:** Library Health finds a roadmap step's task by its key, and the first approval of lessons is explained where it is needed.
+- **Fixed:** A path that is already in a list of files and folders is no longer dropped without a word — a message says so, and a project's folder that was taken out elsewhere meanwhile is added again.
+- **Fixed:** A row with several states, such as a worktree with uncommitted and unpushed work, shows each of them whole
+- **Fixed:** Setup no longer says Done when a chosen pack was not installed — it names the packs that are missing, says what helps, and ends with exit code 1. A pack picked from the list that is not made for this system leaves nothing to do, so that is not an error.
+- **Fixed:** The guides and the instructions for agents say what Dodd does today — agents correct project knowledge themselves, and a session log is one summary.md.
+- **Fixed:** `--allow-stopped <pack>` now also works for a pack that is pinned in `dodd.packs.lock.json` — the update refused it although its own message offered the option. The pack stays installed and held, and its pin still names the installed release.
+- **Fixed:** A repeated backfill of ideas from older summaries no longer loses a new point, and dodd doctor says where to run the update of a project's plugin and when none is needed.
+- **Fixed:** What you save in an editor while Dodd writes the same task, note or mission README is no longer overwritten.
+- **Fixed:** `evidence.mjs check` reads a commit with many changes from GitHub, such as one that takes in `stage`.
+- **Fixed:** A failed chain of commands is named by the line that says why it failed, not by its first line — and a workspace can list answers that are no failure.
+- **Fixed:** A page no longer misses a change that comes while it opens — what an agent or an editor saved between the reading of a page and its first moment on the screen stayed unseen until the next change or a reload. The page now notices and reads itself again.
+- **Fixed:** An upgrade never takes changes that it couldn't read for no changes — it read at most 1 MB of what Git answers and took a longer answer for an empty one, so an update that failed could reset your own changes in a single checkout.
+- **Fixed:** The guard follows more ways to clear the state folder, and answers in time when a short command changes the folder often
+- **Fixed:** Values at the top of a file stay as they were typed when an inbox note becomes a mission or a lesson is edited — a phone number keeps its leading zero, and version 1.10 no longer becomes 1.1.
+- **Fixed:** Task comments and moved content keep their letters too when a file isn't saved as UTF-8, and a note in UTF-16 no longer makes a task twice.
+- **Fixed:** A workspace with thousands of notes answers faster — a project's page reads its tasks, missions and numbers once instead of several times, a changed task no longer has every mission and session log looked at again, and the first search with Ctrl K after a start no longer reads the tasks anew for each part of the session list. A changed content.yaml now shows at once instead of after up to 30 seconds.
+- **Fixed:** Fewer false alarms about lessons, memory links and handoffs
+- **Fixed:** A release can't go out with a changed plugin under its old version — preparing one now compares the dodd plugin with the last release, and stops with the changed files and the version when the version did not go up.
+- **Fixed:** A session that names its task by key (such as ATLAS-1) gets its log under that task's mission — before, it went to the general mission.
+- **Fixed:** A release checks the install from any checkout — `release.mjs --prepare` runs its four checks (doctor, upgrade plan, staging smoke check, packs) also outside `<org>/dev`, and `--finish` refuses while one did not run and nobody named it.
+- **Fixed:** A session log that can't be saved leaves no empty folder, and a failure below a bare "Error:" keeps its message
+- **Fixed:** Saves of a project app: none is lost when two run at once on machines that look the same or whose clocks differ, and a lock left by a crash no longer blocks for good.
+- **Fixed:** Two sessions that share one session log no longer replace each other's text — a save names the version it has read, or nothing is written.
+- **Fixed:** A second start leaves a running development dashboard alone — on a port of its own it no longer restarts it, and the start no longer refuses or deletes anything for a wrong reason.
+- **Fixed:** A new title of a task or an inbox note is no longer lost without a question when it could not be saved.
+- **Fixed:** After an update that crashed, the way back no longer takes a new program for the update when that program has just got its process number.
+- **Fixed:** After the computer was cut off, `dodd start` no longer refuses because another program has got the process number that Dodd had.
+- **Fixed:** The guard works out what a `find` takes from a folder, and the key scan finds a GitHub or AWS key with an underscore right behind it
+- **Fixed:** The guard follows a list of `find` through `grep -v` and into a loop that deletes folders
+- **Fixed:** The guard also works out what a `find` hands to `xargs`, and what one takes that starts above the workspace
+- **Fixed:** The guides for setup and for approvals say what Dodd does today, and name the oldest Git that works, 2.25.
+- **Fixed:** Clearer messages and fewer lost entries — a key that two tasks share is named with both, a task's id also works in small letters for a session log, and a new idea beside an edited one with the same title is kept.
+- **Fixed:** When an editor is just saving a task's file, Dodd says so and asks to try again, instead of advice that doesn't fit.
+- **Fixed:** Add project takes a pasted folder — a full path that you paste or type replaces the folder that the list put into the field, and a folder that isn't there is asked about before it is saved.
+- **Fixed:** The `dodd:admin` agent now finds Dodd's skills — it gets no new permission.
+- **Fixed:** A session's checkpoint takes the task that is linked to the session, not the first task number that came up in it.
+- **Fixed:** A screen reader now finds the title of a dialog as a heading.
+- **Fixed:** On macOS and Linux, when Dodd's main process is killed, the dashboard no longer goes on by itself and holds the port: it ends within a few seconds, and `dodd start` works again.
+- **Fixed:** Fewer locks have to be cleared by hand, and messages about a lock or a port that is taken say who has it and what to do.
+- **Fixed:** On a phone, the tabs with short words at the top of a page (like Feed or Jobs) are easier to press.
+- **Fixed:** What an editor saves into a task, a note or a mission README in the very moment that Dodd replaces the file now stays, too.
+- **Fixed:** The sessions page shows the name a session was given instead of its first message and counts the tokens of each reply once, and Needs you no longer overlooks sessions with a very long beginning. Some titles, counts and token sums can change after the update.
+- **Fixed:** Looking up a task by its key (like WEB-12) no longer opens every task file each time, so it's quicker with many tasks.
+- **Fixed:** An update says it is done only when the new dashboard shows its pages — if it does not, the previous version runs again.
+- **Fixed:** One file with a key no longer stops the saving of all your other content — The content-commit job (commit-content.mjs --machine) leaves out only the file with what looks like a key, or a link to another place, commits the rest, and still ends with an error that names what it left out. Nothing is pushed until that is repaired.
+- **Fixed:** A folder renamed only in upper or lower case, or replaced by a file, no longer stops the saving of your content — commit-content.mjs commits both cases now. Before, it ended with "git restore failed" and committed nothing at all, also none of the other files.
+- **Fixed:** The pages about approved checks and the widget say what the newer packs do.
+- **Fixed:** A `moduleRoots` line with many quotes in a row no longer holds Dodd up before its packages are installed.
+- **Fixed:** For maintainers: when a release stops, the advice says before a run is repeated or waited for that it may publish without files for Macs.
+- **Fixed:** After **Update now** or **Restart** in the dashboard, scheduled jobs run again and agents reach Dodd's tools, as after `dodd start`.
+- **Fixed:** Two texts for agents — the start-of-session line says only that the dashboard is off, and a session log is asked to note a lesson that came up again.
+- **Fixed:** The search on the Sessions page also finds a session by its name; after a rename, by the new one.
+- **Security:** Programs that Dodd starts get only the secrets they need — jobs, services, the updater, git and gh no longer receive the others.
+- **Security:** When Dodd downloads the program file of its database (SQLite), it takes only the exact file that this version knows, for Node 24 to 26.
+- **Security:** The logs that Dodd writes and shows hide keys and passwords: the dashboard's own log, the logs of job runs, and those of an update
+- **Security:** On Windows, the programs that Dodd starts by name, such as git and gh, always come from `PATH` and never from the folder that Dodd is working in.
+- **Security:** An update without the GitHub CLI now also asks GitHub's public list whether the downloaded file was built by Dodd's own release workflow, and stops when the list names another build or none. The signature is not checked.
+- **Security:** Masking of texts on the pages and in reports is more thorough.
+
+### Upgrade notes
+
+See [`changelog/0.67.0.md`](https://github.com/Dodd-Zone/dodd/blob/v0.67.0/changelog/0.67.0.md) for the steps (Before, Automatic, After, Optional, Verify).
+
 ## 0.66.3 (2026-12-27)
 
 - **Added:** A round of questions can link its plan above the questions — `round_ask` takes a `document` for the whole round. Before, an agent could only attach it to one question, so a plan for all of them stood inside the first.

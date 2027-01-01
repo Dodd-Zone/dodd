@@ -4,13 +4,13 @@
 // 200 { updated, total, failed, left, note?, error? }: `left` is how many a press did not reach
 // (`note` says so), `error` why gh could not be asked.
 
-import { execFile } from "node:child_process";
+import { execFile } from "@dodd/core-lib/child-process";
+import { ghStart } from "@dodd/core-lib/program-paths";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { NextResponse } from "next/server";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { getRoadmap } from "@dodd/roadmaps";
 import { CONTENT_ROOT, STATE_ROOT } from "@/lib/config";
 import { bumpContentGeneration } from "@/lib/content-watch";
@@ -26,9 +26,12 @@ const running = new Map<string, Promise<Record<string, unknown>>>();
 
 /** `gh <args>`, or the Node script DODD_GH_BIN names (tests). */
 function gh(args: string[]) {
-  const env = withoutMcpBridgeCredentials(process.env);
+  const env = { ...process.env };
   const fake = env.DODD_GH_BIN;
-  return execFileAsync(fake ? process.execPath : "gh", fake ? [fake, ...args] : args, { timeout: 5000, env, windowsHide: true });
+  const options = { timeout: 5000, env, windowsHide: true };
+  if (fake) return execFileAsync(process.execPath, [fake, ...args], options);
+  const { command, cwd } = ghStart(env);
+  return execFileAsync(command, args, { ...options, cwd });
 }
 
 export async function POST(req: Request) {

@@ -83,6 +83,7 @@ async function decide(req: Request) {
   if (!item) return NextResponse.json({ error: `no proposal ${cid}` }, { status: 404 });
   // An idea sent to an issue or a task can still be marked done; every other action needs it pending.
   const open = item.status === "pending" || (body.action === "done" && (item.status === "issue" || item.status === "task"));
+  if ((item.status as string) === "deferred") return NextResponse.json({ error: "This idea is held back over the weekly limit. To decide it now, offer it first: proposals.mjs admit <cid>. Nothing was done." }, { status: 409 });
   if (!open) return NextResponse.json({ error: `already ${item.status}`, ...decidedAt(item.decided) }, { status: 409 });
   const title = str(body.title);
   const summary = str(body.summary);

@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(max-width: 640px)" srcset="docs/assets/banner-phone-dark.svg">
-  <img src="docs/assets/banner-dark.svg" width="100%" alt="Dōdd. Many projects. One starting point.">
+  <img src="docs/assets/banner-dark.svg" width="100%" alt="Dodd. Many projects. One starting point.">
 </picture>
 
 <p>
@@ -23,6 +23,10 @@ your computer. Every agent reads the same files. Before you stop, one command wr
   <img src="docs/assets/workspace-dark.svg" width="100%" alt="Claude Code, Codex, Antigravity and an agent running in T3 Code can read project context and work records using local MCP or workspace access. They can record progress and handoffs, and suggest lessons for your review.">
 </picture>
 
+<img src="docs/assets/overview.webp" width="100%" alt="The Overview of Dodd in a browser window and on a phone, with made-up projects: decisions that wait, overdue tasks, projects that need attention and the next seven days.">
+
+**Even Luffy uses Dodd.** He hasn’t found the One Piece yet, but he always finds Zoro. The Overview shows what waits for you, on the computer and, once you have [set up a way to it](#quick-start), on the phone. [Take the tour](https://dodd.zone/tour/) to see the other pages.
+
 **For you if** you use coding agents on several projects and lose time telling each one what the last one did.
 **Not for you if** you want something for a team (Dodd is for one person, on one computer at a time), or if you use one agent on one project: its own notes file does that.
 
@@ -30,8 +34,8 @@ Dodd adds its rules, lessons and tools to each session, so sessions use more tok
 
 ## Quick start
 
-You need **[Node.js](https://nodejs.org) 24 or newer** and **[Git](https://git-scm.com)**, on Windows x64, Linux x64 or a Mac with Apple silicon (nobody has tested
-Dodd on a Mac yet).
+You need **[Node.js](https://nodejs.org) 24 to 26**. Install **[Git](https://git-scm.com)** 2.25 or newer too: packs and project folders need it. Dodd runs on Windows x64, Linux x64
+and macOS, and is tested on all three. Does something not work on your computer? [Tell us](https://github.com/Dodd-Zone/dodd/issues/new?template=bug_report.yml).
 
 ```bash
 npx @dodd-zone/dodd@latest setup
@@ -39,12 +43,12 @@ npx @dodd-zone/dodd@latest setup
 
 In Windows PowerShell, type `npx.cmd` in place of `npx` when it says "running scripts is disabled".
 
-Setup asks before each step. It downloads and checks the release, creates your workspace in `~/dodd/dodd` (on Windows `C:\Users\<you>\dodd\dodd`), offers packs, offers to connect the agents it finds, and
-opens the dashboard at <http://localhost:38472>. Run it again at any time: it adds what is missing and never overwrites your files.
+Setup downloads and checks the release, creates your workspace in `~/dodd/dodd` (on Windows `C:\Users\<you>\dodd\dodd`), and offers packs and a connection to the agents you have started before. It asks before each of these.
+At the end it starts the dashboard at <http://localhost:38472> without asking. Run it again at any time: it adds what is missing and never overwrites your files.
 
 **Then:**
 
-1. Open the workspace folder in Claude Code. It asks "Allow external CLAUDE.md imports?" and has **No** chosen: choose **Yes**, or it will not know Dodd's rules.
+1. Open the workspace folder in Claude Code. With a pack that brings rules of its own it asks "Allow external CLAUDE.md file imports?" and has **No** chosen: choose **Yes**, or it will not know the pack's rules.
 2. Type: *"Add my project at `<folder>` to Dodd and make a task for what I want to do next."* You see both on the dashboard.
 3. At the end type `/dodd:handoff`. In your next session, in any agent, say *"go on where the last session stopped"*.
 
@@ -52,8 +56,12 @@ opens the dashboard at <http://localhost:38472>. Run it again at any time: it ad
 > **Dodd does not start by itself after a restart of the computer.** While it is off, no job runs and your agents have no Dodd tools. Start it with
 > `npx @dodd-zone/dodd@latest start --background`.
 
-- You said no to connecting an agent, or installed one later? Run setup again.
-- For the short command `dodd`, run `npm install -g @dodd-zone/dodd` once.
+- **The short command `dodd`** is used from here on. Run `npm install -g @dodd-zone/dodd` once to get it, or type `npx @dodd-zone/dodd@latest` in its place.
+- **Work from any folder:** you don't have to start your agent in the workspace. Run `dodd sync claude-code --attach`, `dodd sync codex --attach` or `dodd sync antigravity` once, keep Dodd running, and
+  use your agent in your own projects as usual. What works in which agent: [docs/attach.md](docs/attach.md).
+- You said no to connecting an agent, or installed one later? Start that agent once, then run setup again.
+- **On your phone:** Dodd has no sign-in and answers only on this computer. To open it on a phone, set up a private way to this computer yourself, one that asks for a sign-in.
+  Never open its port to the internet. Which names Dodd accepts: [Safety rails](docs/architecture.md#safety-rails). The icon for the home screen: [docs/dashboard/phone.md](docs/dashboard/phone.md).
 - Jobs that would cost tokens are off until you switch them on.
 - Other ways to install, from source or without a network, and what to do if a step fails: [docs/setup.md](docs/setup.md).
 
@@ -86,7 +94,7 @@ opens the dashboard at <http://localhost:38472>. Run it again at any time: it ad
 <td width="33%" valign="top">
 <img src="docs/assets/icons/eye.svg" width="40" alt=""><br>
 <b>Review proposed changes</b><br>
-<sub>Review suggested lessons and project knowledge updates before they are applied.</sub>
+<sub>Review suggested lessons before they are used. Agents correct project knowledge themselves: the history keeps the old text, and changes to rules for agents wait for you.</sub>
 </td>
 <td width="33%" valign="top">
 <img src="docs/assets/icons/bulb.svg" width="40" alt=""><br>
@@ -139,8 +147,9 @@ What the update migrated in your workspace stays migrated, unless you add `--rev
 | | Claude Code | Codex | Antigravity |
 | --- | --- | --- | --- |
 | Windows | Used daily | Used daily | Used daily |
-| Linux, WSL | Self-tested | Self-tested | Self-tested |
-| macOS | Unverified | Unverified | Unverified |
+| Linux | Self-tested | Self-tested | Self-tested |
+| WSL | Unverified | Unverified | Unverified |
+| macOS | Tested | Tested | Its files only |
 
 What each mark rests on: [docs/setup.md](docs/setup.md#platform-and-harness-support).
 
@@ -152,7 +161,7 @@ Optional parts. Setup offers them; later run `dodd packs install <id>` to see wh
 | --- | --- | --- |
 | [GitHub](https://github.com/Dodd-Zone/dodd-pack-github) | Review requests, your pull requests and issues | `github` |
 | [Worktrees](https://github.com/Dodd-Zone/dodd-pack-worktree-monitoring) | `dodd wt` and a list of every worktree | `worktree-monitoring` |
-| [Agent integration](https://github.com/Dodd-Zone/dodd-pack-agent-integration) | `dodd sync`, which connects the agents, and Git checks | `agent-integration` |
+| [Agent integration](https://github.com/Dodd-Zone/dodd-pack-agent-integration) | Git checks, and `dodd sync <agent> --uninstall`, which puts an agent's settings back as they were | `agent-integration` |
 | [Workspace Automation](https://github.com/Dodd-Zone/dodd-pack-workspace-automation) | Scheduled commits of your workspace | `workspace-automation` |
 | [Health Widget](https://github.com/Dodd-Zone/dodd-pack-widget) | A bar on Windows with what needs you | `widget` |
 

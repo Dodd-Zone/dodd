@@ -8,9 +8,9 @@
 // refused with a message naming it, never made as gh's active (work) account.
 // docs/shipping.md, "Ideas from sessions".
 
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "@dodd/core-lib/child-process";
 import { ghEnvStrict, proposalsGhUser } from "@dodd/core-lib/gh-accounts";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
+import { ghStart } from "@dodd/core-lib/program-paths";
 
 export interface ProposalsGhResult {
   status: number | null;
@@ -32,7 +32,7 @@ export interface ProposalsGhOptions {
  * stderr and gh is not run at all.
  */
 export function runProposalsGh(args: string[], opts: ProposalsGhOptions = {}): ProposalsGhResult {
-  const base = withoutMcpBridgeCredentials(opts.env ?? process.env);
+  const base = { ...(opts.env ?? process.env) };
   let env: NodeJS.ProcessEnv;
   try {
     const user = proposalsGhUser(opts.config as Parameters<typeof proposalsGhUser>[0], base);
@@ -41,9 +41,10 @@ export function runProposalsGh(args: string[], opts: ProposalsGhOptions = {}): P
     return { status: 1, stdout: "", stderr: (e as Error).message };
   }
   const fake = base.DODD_GH_BIN;
+  const gh = ghStart(env);
   const r = fake
     ? spawnSync(process.execPath, [fake, ...args], { encoding: "utf8", windowsHide: true, env })
-    : spawnSync("gh", args, { encoding: "utf8", windowsHide: true, env });
+    : spawnSync(gh.command, args, { encoding: "utf8", windowsHide: true, env, cwd: gh.cwd });
   if (r.error) return { status: null, stdout: "", stderr: r.error.message };
   return { status: r.status, stdout: r.stdout || "", stderr: r.stderr || "" };
 }

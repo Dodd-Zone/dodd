@@ -13,7 +13,7 @@
 // `trigger` (without --dry) and `start` spend real tokens — they are operator
 // actions, not test paths.
 
-import { openJobsService, listJobsWithState, jobDetail, ownedJobs, triggerJob, refusedByHand, SettingsUnusable, setJobEnabled, isJobEnabled, renderContextOf, effectiveJobs, findJob, neverStarts, runOutcome, workspaceConfigError, type JobsService } from "./service.ts";
+import { openJobsService, listedJobs, listJobsWithState, jobDetail, ownedJobs, triggerJob, refusedByHand, SettingsUnusable, setJobEnabled, isJobEnabled, renderContextOf, effectiveJobs, findJob, neverStarts, runOutcome, workspaceConfigError, type JobsService } from "./service.ts";
 import { renderPrompt } from "./render.ts";
 import { withActivityActor } from "@dodd/tasks";
 import { resolveCapabilities } from "./capabilities.ts";
@@ -56,7 +56,7 @@ async function main(): Promise<void> {
 
   switch (cmd) {
     case "list": {
-      const rows = listJobsWithState(svc);
+      const rows = listJobsWithState(listedJobs(svc));
       console.log(pad("job", 24) + pad("runner", 8) + pad("managedBy", 11) + pad("enabled", 9) + pad("cron", 16) + pad("last", 13) + "next due");
       for (const r of rows) {
         console.log(
@@ -76,7 +76,7 @@ async function main(): Promise<void> {
       break;
     }
     case "plan": {
-      const owned = ownedJobs(effectiveJobs(svc));
+      const owned = ownedJobs(effectiveJobs(listedJobs(svc)));
       console.log(`(plan covers ${owned.length} job(s) managedBy: jobs; others stay with their own scheduler)\n`);
       const plan = planRuns(owned, svc.store, new Date(), (cfg) => isJobEnabled(svc, cfg));
       for (const p of plan) {

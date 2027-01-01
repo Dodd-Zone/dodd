@@ -12,14 +12,15 @@ In the paths below, `<org>` is the folder that holds everything:
   packages/my-pack/  <pack>, optional
 ```
 
-The names are yours to choose. The workspace finds the others by relative paths (the `CLAUDE.md`
-imports, `moduleRoots`), and a core that isn't named `dodd-core` needs the `DODD_CORE` environment
+The names are yours to choose. The workspace finds the others by relative paths (a pack's `CLAUDE.md`
+import, `moduleRoots`), and a core that isn't named `dodd-core` needs the `DODD_CORE` environment
 variable. To move a folder later, see [Moving folders](maintenance.md#moving-folders).
 
 ## Install
 
-You need Node 24 or newer, on Windows x64, Linux x64 or macOS on Apple silicon (macOS is unverified).
-Install Git too: packs, their updates and project folders need it.
+You need Node 24 to 26, on Windows x64, Linux x64 or a Mac. A Mac with Intel needs a Dodd release after 0.66.3 and an npm tool (`@dodd-zone/dodd`)
+after 0.2.1. If setup says that there is no Dodd release or no file for `darwin-x64`, install [from source](#from-source).
+Install Git 2.25 or newer too: packs, their updates and project folders need it.
 
 ```bash
 npx @dodd-zone/dodd@latest setup
@@ -32,7 +33,8 @@ The command line tool ([Dodd-Zone/dodd-cli](https://github.com/Dodd-Zone/dodd-cl
 1. picks the org folder, `~/dodd` or `--org <folder>`. It asks before it uses a folder that holds something else;
 2. downloads the latest release for your platform (`--tag vX.Y.Z` for another one) and checks it: the tag is on
    `main`, the files match `SHA256SUMS`, and with the GitHub CLI signed in also the attestation. Without `gh`
-   the attestation is recorded as `not-checked`. A failed check stops the install;
+   version 0.2.1 of the tool records `not-checked` and goes on; only [updates](shipping.md#release-artifacts-from-github)
+   ask GitHub's public list. A failed check stops the install;
 3. installs it in the [versions layout](shipping.md#updating-without-closing-sessions-the-versions-layout), without
    Git, pnpm or a build: `<org>/dodd-core` is a link to `<org>/versions/dodd-core@X.Y.Z`;
 4. notes the org in `~/.dodd/installs.json` and runs the core's own setup ([§3](#3-create-a-workspace)).
@@ -42,6 +44,7 @@ a clone.
 
 **`dodd` as a command.** `npx` doesn't put it on your PATH: run `npm install -g @dodd-zone/dodd` once, or type
 `npx @dodd-zone/dodd@latest <command>`. It works on the org you are in, or on `--org`.
+The last lines of setup say how to stop and start Dodd without the short command; from a clone they name its script instead.
 
 **Offline.** Download the platform's tarball, its `.dodd-release.json` and `SHA256SUMS`
 ([Verify a release by hand](shipping.md#verify-a-release-by-hand)) and pass their folder with `--from <folder>`.
@@ -54,13 +57,14 @@ for, the start still fetches one file from GitHub (`ensure-native.mjs`).
 
 For contributors. §1 lists the tools, §2 clones, §3 runs setup from the clone. The dashboard then runs in
 development mode, and each start installs the dependencies.
+Use Node 24 to 26: for these Dodd knows the SQLite file. With another Node, or on a system without a file, you build it yourself, and `ensure-native.mjs` says how.
 
 ## 1. Prerequisites
 
 | Tool | Needed for |
 | --- | --- |
-| Node.js 24 or newer | Everything. |
-| Git | Packs and their updates, project folders, and a source install. |
+| Node.js 24 to 26 | Everything. With a newer one you build the SQLite file yourself. |
+| Git 2.25 or newer | Packs and their updates, project folders, and a source install. `dodd packs trust` needs 2.29, and on Windows [commits of the workspace](maintenance.md#committing-workspace-content) by Dodd need 2.36. |
 | pnpm 10.33.2 | A source install, and to install or update a pack that names npm packages under `dependencies`, such as the Worktrees pack. |
 | `lsof`, on macOS | `dodd start`, `stop`, `open` and `update`: it finds the running dashboard. |
 | Claude Code, Codex or Antigravity | The agents. Claude jobs run `claude -p`. |
@@ -75,13 +79,21 @@ With Corepack (`corepack --version` answers), run `corepack enable`. Without it,
 | | Claude Code | Codex | Antigravity |
 | --- | --- | --- | --- |
 | Windows | Used daily | Used daily | Used daily |
-| Linux, WSL | Self-tested | Self-tested | Self-tested |
-| macOS | Unverified | Unverified | Unverified |
+| Linux | Self-tested | Self-tested | Self-tested |
+| WSL | Unverified | Unverified | Unverified |
+| macOS | Tested | Tested | Its files only |
 
 - **Used daily:** by the maintainer, on one PC. A first install on a new Windows PC has not been tried by hand.
 - **Self-tested:** the self-tests pass, and CI runs them on Ubuntu.
-- **Unverified:** the commands are written from the code. CI has a macOS job, off by default
-  ([macOS CI](shipping.md#macos-ci)). Reports are welcome.
+- **Tested:** a [check](shipping.md#macos-ci) walks the whole way on GitHub's Apple silicon Macs: install, start, dashboard in Chromium and in Safari's engine, agent
+  programs, jobs, packs, update, rollback, removal. The agent programs are not signed in there, so it proves that Claude Code
+  reaches Dodd, that Codex lists it, that the hooks
+  run without an error when they are called as the program calls them (of Codex: the one at the start of a session), and that the session record, the guard and the compaction text work;
+  not what a model does with it.
+  On a Mac with Intel the same way was walked once, in December 2026 with a build made for the test: all of it but update and rollback, which need an older release for Intel.
+  Since then each build for Intel is checked and started on such a Mac, and the same check installs, starts and stops the latest release there.
+  **Its files only:** Antigravity itself is not started. Nobody has reported daily use on a Mac, a restart or sleep yet: reports are welcome.
+- **Unverified:** the commands are written from the code. No current version is tested under WSL.
 
 ## 2. Get the core
 
@@ -95,7 +107,8 @@ node ops/scripts/ensure-native.mjs
 pnpm -r typecheck
 ```
 
-`ensure-native.mjs` fetches the SQLite binary when your `.npmrc` has `ignore-scripts=true`. Keep optional
+`ensure-native.mjs` fetches the SQLite binary when none loads yet, and compares the SHA-256 of the download with the one in the repository.
+Behind a proxy set `HTTPS_PROXY`: it does not read `.npmrc`. Keep optional
 dependencies on: `esbuild` needs them. The scripts check the pnpm version against `packageManager` in
 `package.json` and name the fix when it differs.
 
@@ -104,8 +117,8 @@ dependencies on: `esbuild` needs them. The scripts check the pnpm version agains
 The npm tool runs this for you. From a clone:
 
 ```bash
-node ops/scripts/dodd.mjs setup              # asks before each step
-node ops/scripts/dodd.mjs setup --yes        # default answers
+node ops/scripts/dodd.mjs setup                  # asks you as it goes
+node ops/scripts/dodd.mjs setup --yes --org ..   # default answers; `..` is the org folder of the clone
 ```
 
 | Step | Options |
@@ -113,9 +126,9 @@ node ops/scripts/dodd.mjs setup --yes        # default answers
 | Picks the org folder: the one named, else the folder that holds a core named `dodd-core`, else `~/dodd`. With `--yes`, a folder that isn't a Dodd org is used only when you name it. | `--org <folder>`, `--core <folder>` |
 | Creates the workspace from `templates/workspace/`, with your name and the paths filled in. A new Git repository starts on `main`. | `--ws <org>/<name>`, `--name`, `--git` / `--no-git` |
 | Notes the org in `~/.dodd/installs.json`. | |
-| Offers the catalog packs. One that doesn't run on your system is not installed, and setup says so. | `--packs github,widget` or `none` |
+| Offers the catalog packs; from a clone it only lists them ([§4](#4-optional-a-pack)). One that doesn't run on your system is not installed, and setup says so. When a pack named with `--packs` is missing at the end, the exit code is 1. | `--packs github,widget` or `none` |
 | Offers to connect each agent program it finds, and shows the change first. With `--yes` it connects only what `--sync` names. | `--sync claude-code,codex`, `all`, `none` |
-| Opens the dashboard at <http://localhost:38472>. | `--no-start` |
+| Starts the dashboard, without a question, and opens <http://localhost:38472>. | `--no-start` |
 
 A program without its settings folder isn't found: start it once, then connect it with `dodd sync` ([§6](#6-register-the-mcp-server)),
 or run setup again. When setup finds none, it says so. Running setup again is
@@ -131,9 +144,11 @@ Copy `templates/workspace/` into the org folder and edit:
 
 | File | What to change |
 | --- | --- |
-| `CLAUDE.md` | The `@` line: the path of `<core>/CLAUDE.core.md`. Add `@<pack>/CLAUDE.fragment.md` for a pack. |
+| `CLAUDE.md` | Your notes. Add `@<pack>/CLAUDE.fragment.md` for a pack. |
 | `.claude/settings.json` | The marketplace `path`: the **absolute** path of `<core>`. |
 | `dodd.config.yaml` | `identity.name`, then your settings ([configuration.md](configuration.md)). |
+
+Then run `node <core>/ops/scripts/migrate.mjs --ws <workspace> --apply`: it writes Dodd's rules to `.claude/rules/dodd-core.md`.
 
 Leave `start.bat`, `start.sh`, `open.bat` and `open.sh` as they are: with an edited one `dodd start`, `status`,
 `stop`, `open` and `update` only name the file and say what to do. They never overwrite it. Settings go into [environment variables](configuration.md#environment-variables). If you make the
@@ -179,11 +194,13 @@ starts without the MCP server, and the start, `dodd status` and `dodd logs` say 
 
 **Whose dashboard it is.** Each start notes its owner in `.dodd/run/dashboard-owner.json`. `stop`, `--restart` and `open` act only on
 this workspace's own dashboard and leave any other program on the port alone. If the owner can't be proven, they
-refuse: stop that dashboard in its own window, then start again.
+refuse: stop that dashboard in its own window, then start again. When `dodd start` or `dodd stop` can't tell if that dashboard
+still runs (after a container was started again, for example), the message names this file. It is safe to delete it when no
+dashboard of this workspace runs any more, on this computer or in another container or computer that shares the folder.
 
 **After a crash** the launcher restarts a part that ended, up to five times. A background start also restarts the whole
 launcher after 2, 15 and 30 seconds, then stays off and says why in the log. Ten minutes without a fault start the
-count again. Nothing restarts a foreground start. Stop a background start with `dodd stop`: ending its processes by hand
+count again. After any other start, also by `dodd setup` or `dodd open`, nothing restarts the launcher. Stop a background start with `dodd stop`: ending its processes by hand
 counts as a crash, and it comes back.
 
 **Logs** are in `<workspace>/.dodd/logs/`, at most 10 files of 5 MB, with secrets masked. On macOS and Linux, a dashboard that `dodd setup`
@@ -222,6 +239,7 @@ server to a repository's `.mcp.json`.
 - **A second install:** the entry is per user. A sync with `DODD_MCP_PORT=<n + 2>` moves every session to that install;
   a sync without it moves them back.
 - **Without the dashboard:** `claude-sync.mjs --only mcp --stdio --ws <workspace>` starts a server for each session.
+- **No connection** in a session: `dodd log write` still saves its log ([tasks-and-mcp.md](tasks-and-mcp.md#without-the-mcp-server-dodd-log-write)).
 - **A settings file that can't be read** is named and left as it is. Repair it and sync again.
 - The server refuses to start without `DODD_HOME`, without `<workspace>/content`, or on the core folder.
 
@@ -230,10 +248,55 @@ server to a repository's `.mcp.json`.
 The `dodd` plugin (the `dodd:*` skills, the `dodd:admin` agent and the hooks) loads in Claude Code sessions that start in
 the workspace, through its `.claude/settings.json`. `/plugin` lists it as enabled.
 
-- At the first start Claude Code asks **"Allow external CLAUDE.md imports?"** and preselects No. Choose Yes: the import is
-  Dodd's rules, `<core>/CLAUDE.core.md`. `/memory` shows what was loaded.
+- **Dodd's rules** are in `<workspace>/.claude/rules/dodd-core.md`, a copy of `<core>/CLAUDE.core.md`, and load without a question.
+  Your rules go into `CLAUDE.md`. In a workspace under Git, commit the file. `/memory` shows what was loaded. What an update does with it: [below](#dodds-rules-and-updates).
+- **A pack's rules** are outside the workspace, so Claude Code asks **"Allow external CLAUDE.md file imports?"** at the first start and preselects No.
+  Choose Yes. It doesn't ask again: after a No, switch on "External CLAUDE.md includes" in `/config` and start a new session.
 - After an update of a profile with an older copy, run `claude plugin update dodd@dodd` and restart Claude Code.
-- For sessions in any folder, use [attach](attach.md): `dodd sync claude-code --only attach`.
+- For sessions in any folder, use [attach](attach.md): `dodd sync claude-code --attach`, once. What works there, for each agent: [the table](attach.md#what-works-in-any-folder).
+
+### Dodd's rules and updates
+
+An update writes `.claude/rules/dodd-core.md` again when the rules changed. `dodd update` says so at its end, with what is left to do: `git add` or a commit, and
+`dodd sync codex` or `dodd sync antigravity` for whoever uses them. The first update to a Dodd that has this file doesn't say it yet: the Dodd from before writes that screen. Its log has the lines.
+
+The first line of the file names the Dodd that wrote it. What happens to a file that is there already:
+
+| The file | An update, `dodd setup` and `migrate.mjs` |
+| --- | --- |
+| From an older Dodd, or from the same version with other rules, not edited | write it again |
+| From a newer Dodd (another computer, or after a rollback) | leave it and say so. Update this Dodd; it writes the file again once it has caught up |
+| Holds only its first line | leave it: [that is how you do without the rules](#to-do-without-dodds-rules) |
+| Edited, or with a Git merge conflict | leave it; doctor and Health say so. Move your text to `CLAUDE.md`, delete the file, run `migrate.mjs --apply` |
+| This Dodd's rules, with a damaged or missing first line | repair the line |
+
+`dodd setup` leaves your part of this to the update: when `CLAUDE.md` still has the old import, or you have a file of your own named `.claude/rules/dodd-core.md`, it changes neither and prints the `migrate.mjs` command to run.
+
+If a file from a newer Dodd is wrong, or you want the older rules after a rollback: delete it and run `node <core>/ops/scripts/migrate.mjs --ws <workspace> --apply`.
+
+What the first update does with the line in `CLAUDE.md` that imported the rules (`@../dodd-core/CLAUDE.core.md`):
+
+| The line | What happens |
+| --- | --- |
+| Untouched | It imports `.claude/rules/dodd-core.md` now. The rest of `CLAUDE.md` stays |
+| Another path to a `CLAUDE.core.md` of Dodd, or one that leads nowhere | The same. In a workspace where the path led nowhere, the rules are there again |
+| Removed | `CLAUDE.md` stays. The rules load all the same, from the new file |
+| Leads to your own version of the rules, or they stand in `CLAUDE.md` as text | Nothing changes, and no file is written. Your version is known by its name `CLAUDE.core.md` or by the title `# Dodd — AI Operations Center` |
+| Leads to another file, which imports Dodd's | `CLAUDE.md` stays. The file is written, so the rules load twice. Doctor names the other file |
+
+The file is written also when the rules load from another place, for example `~/.claude/CLAUDE.md`, a folder above or a rules file of yours. Then they load twice. Doctor names that file: take the rules out of it.
+
+If you import your own version later, beside the file, both load: doctor, Health and the next update say so. Take one of them away, with its line in `CLAUDE.md`.
+
+#### To do without Dodd's rules
+
+Put a `.claude/rules/dodd-core.md` into the workspace that holds only this line, before or after the update that brings the file:
+
+```
+<!-- Dodd's own rules -->
+```
+
+It has to be the first line. If the file is there already, delete everything below it. No update, `dodd setup`, `migrate.mjs` or sync writes over such a file. A line in `CLAUDE.md` that imports Dodd's `CLAUDE.core.md` is changed to the file by the update, so no rules load through it; the rest of `CLAUDE.md` stays. Rules that come from another place still load: your own version in `CLAUDE.md`, a file that it imports, `~/.claude` or a folder above. Save the file as UTF-8: in Windows PowerShell 5 a plain `>` writes UTF-16, and Dodd then takes it for a file of yours. There, use `Set-Content -Encoding utf8 .claude\rules\dodd-core.md "<!-- Dodd's own rules -->"`. To have the rules again, delete the file and run `node <core>/ops/scripts/migrate.mjs --ws <workspace> --apply`.
 
 **Status line.** `dodd sync claude-code` also sets a status line: model, folder, context used, and each usage limit with the
 time until it resets. A status line you already have keeps running inside it, and `--undo` puts it back alone. It stores the limits for the

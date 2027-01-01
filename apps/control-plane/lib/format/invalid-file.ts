@@ -28,7 +28,7 @@ function placement(line: string): string | null {
 /** The setting and what is said about it. A name can hold a space or a colon, so the line is parted where the schema's own words begin. */
 const parts = (line: string): (string | undefined)[] => /^(.*?): ((?:Invalid|Unrecognized|Too (?:big|small))\b.*)$/.exec(line) ?? /^(\S+): (.+)$/.exec(line) ?? [];
 /** The schemas' own rules (packages/job-config: schema.ts, modules.ts, workspace-config.ts), and what zod says itself. Another text is not passed on. */
-const RULE = /^(?:Invalid|Too big|Too small|runner: |exec\.cwd must |trustedFixedPrompt only |a job must declare |content-ingesting job |lower-case |Choose a snapshot page |A Today summary |org: moved into |metaMission was removed |promptFile must |owner\/name$)/;
+const RULE = /^(?:Invalid|Too big|Too small|runner: |exec\.cwd must |trustedFixedPrompt only |a job must declare |content-ingesting job |lower-case |Choose a snapshot page |A Today summary |org: moved into |metaMission was removed |promptFile must |owner\/name$|the name of an environment variable$)/;
 /** One line of the schema's answer: "moduleRoots: Invalid input: expected array, received number". */
 function problem(line: string): string {
   const placed = placement(line);

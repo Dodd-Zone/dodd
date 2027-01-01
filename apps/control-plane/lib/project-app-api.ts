@@ -3,6 +3,7 @@
 // of a project app can never reach it (its requests carry Origin: null, which the
 // middleware refuses for writes and sameOriginBrowserRequest rejects).
 import { PROJECT_KEY } from "@dodd/core-lib/project-identity";
+import { grantsBusy } from "@dodd/tasks/private-store";
 import { grantView, ProjectGrantError, viewCapabilities } from "@dodd/project-context/project-views";
 
 /** What `viewCapabilities` reports: the app, the grant store revision and every capability with its state. */
@@ -43,7 +44,7 @@ export function grantResponse(workspaceRoot: string, key: string, body: unknown,
     });
     return { status: 200, body: { revision: result.revision, grant: result.views.find((v) => v.project === key) ?? null } };
   } catch (error) {
-    if (error instanceof ProjectGrantError) return { status: STATUS[error.code], body: { code: error.code, error: error.code === "stale" ? "The app or the grants changed since the page was loaded; review them again. Nothing was granted." : `Nothing was granted (${error.code}).` } };
+    if (error instanceof ProjectGrantError) return { status: STATUS[error.code], body: { code: error.code, error: error.code === "stale" ? "The app or the grants changed since the page was loaded; review them again. Nothing was granted." : error.code === "busy" ? `Nothing was granted: ${grantsBusy("project-grants.json")}.` : `Nothing was granted (${error.code}).` } };
     return { status: 500, body: { code: "internal", error: "Nothing was granted." } };
   }
 }

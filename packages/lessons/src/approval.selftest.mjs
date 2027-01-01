@@ -106,12 +106,22 @@ try {
     writeLesson(ws, "gate", { always: false, guard: "deny", triggers: { tools: ["^Bash$"], input: ["rm -rf"] } });
     const r = loadLessons(ws, { useCache: false });
     check("a fresh workspace with lessons serves none of them", r.activation.status === "none" && r.activation.paused === 2 && r.lessons.length === 0, JSON.stringify(r.activation));
+    const early = cli(ws, ["approve", "alpha", "--print"]);
+    check("lessons.mjs approve <id> names the first approval, and doesn't say that nothing waits", early.status === 0 && /"Approve current set"/.test(early.stdout) && !/no change waiting/.test(early.stdout) && /\/review\/lessons\?lesson=alpha/.test(early.stdout), early.stdout + early.stderr);
+    const damaged = makeWorkspace("damaged-cli");
+    fs.mkdirSync(path.join(damaged, ".dodd", "lessons"), { recursive: true });
+    fs.writeFileSync(path.join(damaged, ".dodd", "lessons", "activations.json"), "{broken");
+    const lost = cli(damaged, ["approve", "alpha", "--print"]);
+    check("lessons.mjs approve <id> says that a damaged record is damaged, not that nothing waits", lost.status === 0 && /record is damaged/.test(lost.stdout) && !/no change waiting/.test(lost.stdout), lost.stdout + lost.stderr);
     const start = runHook("session-start", { session_id: "s-none", cwd: ws, source: "startup" });
     check("session start says lessons are paused until the user approves the current set", start.status === 0 && !start.context.includes("Title alpha") && /lessons are paused on this machine/.test(start.context) && /"Approve current set"/.test(start.context), start.context);
     check("the paused line tells the agent to print the link and not to approve or migrate", /lessons\.mjs approve --print` ?;? ?never open it in their browser|lessons\.mjs approve --print`; never open it in their browser/.test(start.context) && /Do not try to approve them yourself or run the migration/.test(start.context), start.context);
     const p0 = runHook("prompt", { session_id: "s-none", cwd: ws, prompt: "anything" });
     check("no lesson is injected on a prompt while paused", !JSON.stringify(p0.out ?? "").includes("Title alpha"));
     check("approving one by one needs the first approval (nothing written)", throws(() => approveLesson(ws, "alpha", { expectedCurrentDigest: null, expectedApprovedDigest: null }), "no-baseline") && !fs.existsSync(activationsFile(ws)));
+    let advice = "";
+    try { approveLesson(ws, "alpha", { expectedCurrentDigest: null, expectedApprovedDigest: null }); } catch (e) { advice = e.message; }
+    check("...and says where the first approval is, not a migration that makes none", /on Review \("Approve current set"\)/.test(advice) && !/migrat/.test(advice), advice);
   }
 
   // ---- 1. after the baseline, a new lesson folder is pending and not injected
@@ -470,8 +480,7 @@ try {
     check("B3: listing other .dodd state is not blocked", decisionIn(sw, "Bash", { command: "ls .dodd/presence" }) === undefined);
 
     // ---- review round 3 (#238)
-    // B1: losing all of .dodd (git clean -fdx, a delete the guard does not match) fails closed:
-    // the baseline record is outside the workspace.
+    // B1: losing all of .dodd (git clean -fdx, a delete the guard does not match) fails closed.
     const xw = makeWorkspace("dodd-wiped");
     writeLesson(xw, "kept");
     baseline(xw);

@@ -9,7 +9,7 @@ A fresh clone has the outcomes and none of the private state. An outcome is a re
 
 | Store | Written when | Id |
 | --- | --- | --- |
-| `decision` | A question of a job or session is answered or withdrawn (a task's question goes to the task's notes) | The question's |
+| `decision` | A question of a job or session is answered or withdrawn (an answer to a task's question is a comment on the task) | The question's |
 | `knowledge` | A proposed change to project knowledge is applied or repaired | The proposal's |
 | `lesson` | A lesson candidate is rejected (an accepted one already changes a lesson file) | The private receipt's |
 

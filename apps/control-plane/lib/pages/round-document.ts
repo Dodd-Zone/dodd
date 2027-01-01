@@ -5,17 +5,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { documentId } from "@dodd/tasks/round-model";
 import type { CleanHtml } from "@dodd/ui/document/html";
+import { WORKSPACE_CONTENT_DIRS } from "@dodd/core-lib/content-model-defaults";
 import { CONTENT_ROOT } from "@/lib/config";
 import { readDoc } from "@/lib/data/doc-cache";
 import { why } from "@/lib/data/read-error";
 import { displayTitle } from "@/lib/format/display";
 import { realPathInside } from "@/lib/fs-utils";
 import { renderMarkdown } from "@/lib/markdown";
-import { near, onShelf, withoutTitle } from "./document";
+import { near, withoutTitle } from "./document";
 import { itemHref } from "./library-fields";
 import { recordLoader } from "./record-view";
 
-export interface RoundDocument { html: CleanHtml; /** The Library has a page for it. */ inLibrary: boolean }
+export interface RoundDocument { html: CleanHtml; /** The Library has a page for it. Under modules/ and packs/ it reads Dodd's own code, not the workspace. */ inLibrary: boolean }
 
 export const loadRoundDocument = recordLoader<RoundDocument>("This document", async (id) => {
   if (documentId(`content/${id}`) !== id) return null;
@@ -34,5 +35,5 @@ export const loadRoundDocument = recordLoader<RoundDocument>("This document", as
   if (!inside) throw new Error(`${name} can't be opened: it leads out of the folder content/.`);
   if (!doc) return null;
   const title = typeof doc.data.title === "string" ? doc.data.title : doc.card.h1;
-  return { html: renderMarkdown(withoutTitle(doc.content, displayTitle({ title: title ?? "", id })), { itemHref, near: near(id) }), inLibrary: onShelf(id) };
+  return { html: renderMarkdown(withoutTitle(doc.content, displayTitle({ title: title ?? "", id })), { itemHref, near: near(id) }), inLibrary: WORKSPACE_CONTENT_DIRS.includes(id.split("/")[0]!) };
 });

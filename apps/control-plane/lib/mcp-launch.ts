@@ -9,10 +9,10 @@
 // if the dashboard is killed abruptly), while agent sessions keep working seamlessly
 // across restarts because the HTTP server is stateless.
 
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { childEnv, packToolNeeds, settingsNotes, spawn } from "@dodd/core-lib/child-process";
 import fs from "node:fs";
 import path from "node:path";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { isManagedMcpPort, mcpPortFor, runsMcpServer } from "@dodd/core-lib/mcp-ports";
 
 export { DEFAULT_MCP_PORT } from "@dodd/core-lib/mcp-ports";
@@ -44,12 +44,13 @@ export interface McpPlanInput {
 export function mcpPlan(input: McpPlanInput): McpPlan {
   const { env, coreRoot, workspace, port } = input;
   if (env.DODD_MCP_HTTP === "0") return { run: false, reason: "DODD_MCP_HTTP=0" };
+  // The port doctor and `dodd start --plan` report: an inherited port bound to another dashboard never binds here.
+  const mcpPort = mcpPortFor(env, port);
+  if (mcpPort === port) return { run: false, reason: `the MCP server and the dashboard want the same port ${port}: unset DODD_MCP_PORT or set it to a free port` };
   if (!runsMcpServer(port, env)) {
     return { run: false, reason: `port ${port} is not the prod dashboard (${PROD_PORT}) or an install moved with dodd start --port; the staging copy does not start it` };
   }
-  // The port doctor and `dodd start --plan` report: an inherited port bound to another dashboard never binds here.
-  const mcpPort = mcpPortFor(env, port);
-  if (mcpPort === null || !isManagedMcpPort(mcpPort) || mcpPort === port) {
+  if (mcpPort === null || !isManagedMcpPort(mcpPort)) {
     return { run: false, reason: `invalid DODD_MCP_PORT (${env.DODD_MCP_PORT?.trim() ?? "none for this port"})` };
   }
   const exists = input.exists ?? fs.existsSync;
@@ -150,7 +151,7 @@ export async function startMcpServer(opts: {
   if (existing.healthy) {
     if (existing.workspace && !sameDir(existing.workspace, plan.workspace)) {
       console.error(
-        `[dodd] MCP HTTP port ${plan.port} is already serving ${existing.workspace}, not ${plan.workspace}; refusing to start a second server.`,
+        `[dodd] MCP HTTP port ${plan.port} is already serving ${existing.workspace}, not ${plan.workspace}; refusing to start a second server. Set DODD_MCP_PORT to a free port.`,
       );
     } else if (existing.codeRoot && !sameDir(existing.codeRoot, opts.coreRoot)) {
       console.warn(
@@ -186,9 +187,12 @@ export async function startMcpServer(opts: {
   const launch = () => {
     if (stopping) return;
     const spawnedAt = Date.now();
+    // It hands a pack's tool the names the pack declares; git and gh are its own calls.
+    const made = childEnv({ env: { ...env, DODD_HOME: plan.workspace, DODD_DASHBOARD_URL: plan.dashboardUrl }, program: "dodd", needs: packToolNeeds(plan.workspace, opts.coreRoot, { env }) });
+    for (const line of settingsNotes("the MCP server", { ...made, removed: [] })) console.warn(`[dodd] ${line}`);
     const proc = spawn(plan.command, plan.args, {
       cwd: plan.workspace,
-      env: { ...withoutMcpBridgeCredentials(env), DODD_HOME: plan.workspace, DODD_DASHBOARD_URL: plan.dashboardUrl },
+      env: made.env,
       detached: false,
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],

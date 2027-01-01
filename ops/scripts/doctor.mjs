@@ -23,12 +23,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { commandHelp } from './lib/command-options.mjs';
 import { compareVersions } from './lib/changelog.mjs';
 import { satisfiesRange } from '../../packages/core-lib/src/version.mjs';
-import { gitStatusFailure } from './lib/git-status.mjs';
+import { GIT_MAX_BUFFER, readStatus } from './lib/git-status.mjs';
 import { configFileOf, stateDirOf } from './lib/legacy-names.mjs';
 import { brokenMarkdownLinks } from './lib/markdown-link-check.mjs';
 import { loadMigrations, makeContext, migrationStatus, missionFolders, yamlLib } from './lib/migrations.mjs';
@@ -61,6 +61,8 @@ import { listening } from './lib/action-runtime.mjs';
 import { foreignLauncher, launcherSentence } from './lib/launch-strategy.mjs';
 import { checkMcpBridge } from './lib/doctor-mcp-bridge.mjs';
 import { inspectInstructionImports, instructionReferences } from './lib/instruction-imports.mjs';
+import { CORE_RULES_FILE } from '../../packages/core-lib/src/core-rules.mjs';
+import { loadedTwice, planCoreRules } from './lib/core-rules.mjs';
 import { coreDist, strayManifest } from '../../packages/core-lib/src/core-dist.mjs';
 import { artifactCoreRows } from './lib/doctor-artifact.mjs';
 import { gcPlan, installPath, isJunction, linkTarget, liveLeases, readState, samePath as sameReal, versionDirName, versionInfo, versionsRoot } from './lib/versions.mjs';
@@ -145,7 +147,7 @@ const runAsync = (cmd, args, opts = {}) => new Promise((resolve) => {
 });
 const git = (...a) => {
   try {
-    return execFileSync('git', a, { cwd: CORE, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return execFileSync('git', a, { cwd: CORE, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: GIT_MAX_BUFFER }).trim();
   } catch {
     return null;
   }
@@ -206,9 +208,9 @@ const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
     const branch = git('branch', '--show-current');
     if (VINFO) ok('branch', 'a release folder (detached at its tag): the versions layout');
     else (branch === 'main' ? ok : devInfo)('branch', branch === 'main' ? 'main' : `${branch || '(detached)'}: upgrade.mjs works on main only`);
-    const dirty = git('--no-optional-locks', 'status', '--porcelain');
-    if (dirty === null) bad('checkout', `whether it has uncommitted changes is not known: git status failed (${gitStatusFailure(CORE) ?? 'no reason given'})`);
-    else if (dirty) devInfo('uncommitted changes', `${dirty.split('\n').length} file(s): upgrade.mjs refuses until they are committed (on a branch) or reverted`);
+    const { dirty, unread } = readStatus(CORE);
+    if (unread) bad('checkout', `whether it has uncommitted changes is not known: git status failed (${unread})`);
+    else if (dirty.length) devInfo('uncommitted changes', `${dirty.length} file(s): upgrade.mjs refuses until they are committed (on a branch) or reverted`);
     else ok('uncommitted changes', 'none');
     const remotes = (git('remote') || '').split('\n').filter(Boolean);
     if (!remotes.includes('origin')) {
@@ -224,7 +226,8 @@ const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
       }
     }
     // Only tags on origin's main are releases (S-15); others are named, not offered.
-    const { tags, rejected } = releaseTagState(CORE);
+    const { tags, rejected, unread: tagsUnread } = releaseTagState(CORE);
+    if (tagsUnread) warn('release', 'git could not list the release tags, so whether a newer release is out is not known');
     if (rejected.length) warn('release tags', `${rejected.map((t) => `v${t.version}`).join(', ')} not on origin/main, ignored as releases`);
     const latest = tags[tags.length - 1];
     if (latest && version !== '?' && compareVersions(latest, version) > 0) warn('release', `${latest} is out (this is ${version}): node ops/scripts/upgrade.mjs --check`);
@@ -235,7 +238,7 @@ const devInfo = (c, d) => (ROLE === 'prod' ? warn : info)(c, d);
     if (role === 'prod' && latest) {
       const at = (git('describe', '--tags', '--exact-match', 'HEAD') || '').replace(/^v/, '');
       if (dirty === null) warn('pinned to a release', `not known: ${at ? `at v${at}, but ` : ''}git status failed (see checkout)`);
-      else if (at && !dirty) ok('pinned to a release', `v${at}`);
+      else if (at && !dirty.length) ok('pinned to a release', `v${at}`);
       else warn('pinned to a release', `${at ? `v${at} with uncommitted changes` : `not at a release tag (${git('rev-parse', '--short', 'HEAD')})`}: prod takes only releases; change the core in <org>/dev/dodd-core (node ops/scripts/staging.mjs setup)`);
     } else if (role === 'dev') info('role', 'dev clone: work here on feature branches; prod is the dodd-core beside dev/');
   }
@@ -315,7 +318,7 @@ let cfg = null;
     const r = run(process.execPath, ['--import', 'tsx', 'src/validate-cli.ts'], { cwd: path.join(CORE, 'packages', 'job-config'), env: { ...process.env, DODD_HOME: WS } });
     const v = { status: r.status, output: r.out };
     // validate prints "warning: ..." for what is no config error: "[job] ..." for a job that is on but can't be
-    // scheduled, else a packOverrides entry whose pack is gone.
+    // scheduled, "lessons.notFailures ..." for a broken entry of it, else a packOverrides entry whose pack is gone.
     const lines = v.output.split(/\r?\n/);
     const warnings = lines.filter((l) => l.startsWith('warning: ')).map((l) => l.slice('warning: '.length));
     if (v.status === 0) ok('job definitions', lastLine(v.output));
@@ -323,7 +326,7 @@ let cfg = null;
       const errs = lines.filter((l) => !l.startsWith('warning: ') && /invalid|error|needs core|does not/i.test(l)).slice(0, 3);
       bad('job definitions', `${errs.join(' | ') || lastLine(v.output)} (in packages/job-config: node --import tsx src/validate-cli.ts)`);
     }
-    for (const w of warnings) warn(w.startsWith('[') ? 'job schedule' : 'pack override', w);
+    for (const w of warnings) warn(w.startsWith('[') ? 'job schedule' : w.startsWith('lessons.') ? 'lessons.notFailures' : 'pack override', w);
   }
 }
 
@@ -340,16 +343,27 @@ section = 'Workspace';
       if (launcher) bad('launchers', launcherSentence(launcher));
     } catch { bad('launchers', `not compared: ${path.join(CORE, 'templates', 'workspace')} is not complete, so this Dodd is damaged; install it again`); }
   }
+  try {
+    const { state, own, newer, cut } = planCoreRules(WS, CORE, { home: HOME });
+    const twice = loadedTwice(WS, CORE, { home: HOME });
+    const fix = 'node ops/scripts/migrate.mjs --apply';
+    if (twice) warn("Dodd's rules", twice);
+    else if (state === 'current') ok("Dodd's rules", `${CORE_RULES_FILE} is this core's`);
+    else if (cut) info("Dodd's rules", own ? `left as they are: ${own}` : `${CORE_RULES_FILE} holds only its first line, so Dodd writes no rules into it. To have them back, delete the file, then ${fix}`);
+    else if (state === 'edited') warn("Dodd's rules", `${CORE_RULES_FILE} was edited, or has a merge conflict in it, and gets no updates: move your changes to CLAUDE.md, delete the file, then ${fix}`);
+    else if (newer) warn("Dodd's rules", `${newer}: update this Dodd. If the file is wrong, or you want this Dodd's rules, delete it, then ${fix}`);
+    else if (own) info("Dodd's rules", `left as they are: ${own}`);
+    else warn("Dodd's rules", `${CORE_RULES_FILE} ${state === 'stale' ? 'has other rules than this Dodd' : state === 'foreign' ? "is not Dodd's" : 'is missing'}: ${fix}`);
+  } catch (e) { bad("Dodd's rules", `not compared: ${e.message}`); }
   const claudeMd = read(path.join(WS, 'CLAUDE.md'));
   if (claudeMd !== null) {
     const imports = instructionReferences(claudeMd).filter((r) => r.kind === 'import').map((r) => r.target);
-    if (!imports.length) warn('CLAUDE.md imports', 'no @ lines: the core instructions are not loaded (import <core>/CLAUDE.core.md)');
-    if (imports.length && !imports.some((p) => /CLAUDE\.core\.md$/.test(p))) warn('CLAUDE.md imports', 'none of them is CLAUDE.core.md');
-    if (QUICK) skip('imports approved', '--quick');
+    if (!imports.length) ok('CLAUDE.md imports', 'none');
+    else if (QUICK) skip('imports approved', '--quick');
     else {
       const r = nodeScript('lessons.mjs', ['imports', '--ws', WS]);
       if (r.status === 0 && /^ok/m.test(r.out)) ok('imports approved', lastLine(r.out));
-      else if (/NOT approved/.test(r.out)) bad('imports approved', 'NOT approved: start claude in the workspace once and accept the external-imports prompt');
+      else if (/NOT approved/.test(r.out)) bad('imports approved', 'NOT approved: start claude in the workspace once and accept the external-imports prompt; after a No it does not come again: turn on "External CLAUDE.md includes" in /config, then start a new session');
       else warn('imports approved', lastLine(r.out) || `lessons.mjs imports exited ${r.status}`);
     }
   }
@@ -589,18 +603,33 @@ section = 'Claude Code';
     const observed = scoped.length ? 'no usable plugin cache for this workspace' : 'no installation registered for this workspace';
     (enabled ? warn : info)('dodd plugin installation', `${observed} in ${registry}; ${enablement}: ${usTrouble ? afterRepair : install}`);
   }
+  // Up to 0.66 the skills for developing Dodd came with the dodd plugin: a maintainer's workspace is told where they are now.
+  const devId = 'dodd-maintainer@dodd';
+  if (cfg?.jobs?.['council-queue-reporter']?.enabled === true && !(localPlugins?.[devId] ?? wsPlugins?.[devId] ?? us?.enabledPlugins?.[devId]))
+    info('dodd-maintainer plugin', `not enabled for this workspace, which runs council-queue-reporter: the skills ship, branch-protection-audit and gha-quoting-audit are in it (in the workspace: claude plugin install ${devId} --scope project)`);
   // Claude Code reads skills, agents and the hook list from its cached copy: a core upgrade changes those only after
-  // `claude plugin update`. The hook code runs from the core (plugins/dodd/run-hook.mjs).
+  // `claude plugin update`. The hook code runs from the core (plugins/dodd/run-hook.mjs). From a marketplace that is a local
+  // folder it reads the plugin in place, and the copy is only a record (code.claude.com/docs/en/plugins/loading.md,
+  // "In-place and copied plugins"). Which version began that is not documented: `claude plugin list` shows it.
+  const market = readJson(path.join(CLAUDE_DIR, 'plugins', 'known_marketplaces.json'))?.dodd?.source;
+  const inPlace = market?.source === 'directory' && typeof market.path === 'string' && [CORE, CORE_PATH].some((dir) => sameReal(market.path, dir));
   for (const entry of scoped) {
     if (typeof entry.installPath !== 'string' || !path.isAbsolute(entry.installPath)
       || readJson(path.join(entry.installPath, '.claude-plugin', 'plugin.json'))?.name !== 'dodd') continue;
     const cmp = comparePlugin({ corePluginDir: path.join(CORE, 'plugins', 'dodd'), installPath: entry.installPath, registeredVersion: entry.version });
-    const where = `${entry.scope} scope`;
+    // Entries that share one copy get one line when there is nothing to do for either; an update is asked for per scope.
+    const same = ['unknown', 'current'].includes(cmp.state) ? scoped.filter((other) => other.installPath === entry.installPath && other.version === entry.version) : [entry];
+    if (same[0] !== entry) continue;
+    const where = `${same.map(({ scope }) => scope).join(' and ')} scope`;
     if (cmp.state === 'unknown') { skip('dodd plugin version', `${where}: cannot compare (the core's version is ${cmp.core ?? 'unreadable'}, the installed copy's is ${cmp.installed ?? 'unreadable'})`); continue; }
     // Shell-neutral: an env prefix would be bash-only, so a non-default config dir is named, not inlined.
     const home = samePath(CLAUDE_DIR, path.join(HOME, '.claude')) ? '' : ` with CLAUDE_CONFIG_DIR set to ${CLAUDE_DIR}`;
-    const update = usTrouble ? afterRepair : `claude plugin update dodd@dodd --scope ${entry.scope}${home}`;
-    if (cmp.state === 'stale') devInfo('dodd plugin version', `${where}: installed ${cmp.installed}, this core ships ${cmp.core} (older or newer, the copy is not this core's); changed skills, agents and hook registrations reach Claude Code only with the plugin update: ${update}, then restart the session`);
+    // In another folder the command can update another project's entry instead, and still says that it worked.
+    const folder = entry.scope === 'user' ? '' : `, run from this project's folder (${entry.projectPath})`;
+    const update = usTrouble ? afterRepair : `claude plugin update dodd@dodd --scope ${entry.scope}${home}${folder}`;
+    // Only a note: a new session reads this core's plugin and leaves the record as it was, so a warning would stay for good.
+    if (inPlace && cmp.state !== 'current') info('dodd plugin version', `${where}: the recorded copy (${cmp.installed}) differs from this core's plugin (${cmp.core}), but Claude Code reads the plugin from this core's folder: start a new session or /reload-plugins. Only if claude plugin list shows no "Read from" line for dodd@dodd (an older Claude Code): ${update}, then restart the session`);
+    else if (cmp.state === 'stale') devInfo('dodd plugin version', `${where}: installed ${cmp.installed}, this core ships ${cmp.core} (older or newer, the copy is not this core's); changed skills, agents and hook registrations reach Claude Code only with the plugin update: ${update}, then restart the session`);
     else if (cmp.state === 'drifted') devInfo('dodd plugin version', `${where}: installed ${cmp.installed} matches the core's version but its hooks differ (the plugin changed without a version bump, or the cached copy is out of date): ${update}, then restart the session`);
     else ok('dodd plugin version', `${where}: ${cmp.installed}, hooks match this core`);
   }
@@ -930,8 +959,8 @@ section = 'Packs';
   for (const p of yaml && cfg ? packRepos(WS, yaml) : []) {
     const st = repoState(p.dir, { name: p.name });
     const label = `${p.name} release`;
-    const unknown = gitStatusFailure(p.dir);
-    if (unknown) warn(label, `${st.current ?? '?'}, and whether it has uncommitted changes is not known: git status failed in ${p.dir} (${unknown})`);
+    if (st.dirtyUnread) warn(label, `${st.current ?? '?'}, and whether it has uncommitted changes is not known: git status failed in ${p.dir} (${st.dirtyUnread})`);
+    else if (st.tagsUnread) warn(label, `${st.current ?? '?'}, and whether a newer one is out is not known: git could not list the release tags in ${p.dir}`);
     else if (!st.tags.length) info(label, `${st.current ?? '?'}, no release tags yet`);
     else if (st.newer.length) warn(label, `${st.latest} is out (this is ${st.current}): node ops/scripts/upgrade.mjs --check`);
     else if (prodRole && (!st.atTag || st.dirty.length)) warn(label, `${st.current} but ${st.atTag ? 'with uncommitted changes' : `not at a release tag (${st.head})`}: prod takes only releases; change the pack in <org>/dev/packages/${p.name}`);

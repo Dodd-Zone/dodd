@@ -5,7 +5,7 @@
 import type { Task } from "@dodd/tasks";
 import { compareTasks, isOpen } from "@dodd/tasks/derive";
 import { missionStatuses } from "@/lib/capture";
-import { missionSlugs, readAround, readMission, readMissions, readmeOf, sessionLogs } from "@/lib/data/missions";
+import { missionSlugs, missionsOfPage, readAround, readMission, readmeOf, sessionLogs } from "@/lib/data/missions";
 import { workspaceToday } from "@/lib/data/tasks";
 import { lastActivityOf } from "@/lib/mission-activity";
 import { progressOf, type MissionStream } from "@/lib/mission-checkpoints";
@@ -32,8 +32,8 @@ export interface MissionRecord extends Omit<ListedMission, "status" | "lastActiv
 const stepsOf = (streams: readonly MissionStream[]) => progressOf(streams.flatMap((s) => s.steps));
 
 export const loadMissionsPage = pageLoader<MissionsView, []>("Missions", { rows: [], statuses: [] }, () => {
-  const partial: PageError[] = [];
-  const missions = readMissions(partial);
+  const { missions, lost } = missionsOfPage();
+  const partial: PageError[] = [...lost];
   const { tasksOf, streamsOf, projectOf } = readAround(missionSlugs(), partial);
   const rows = missions.map(({ recorded, ...m }) => {
     const streams = streamsOf(m.slug);

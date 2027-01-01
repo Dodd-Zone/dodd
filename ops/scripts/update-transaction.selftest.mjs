@@ -14,7 +14,10 @@ import {
 import { linkTarget, readState, writeState } from './lib/versions.mjs';
 import { processSnapshot } from './lib/dashboard-ownership.mjs';
 import { classifyPackFolder, gatePacks, installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
+import { place } from '../../packages/core-lib/src/lock-owner.mjs';
 import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
+import http from 'node:http';
+import { CHECK_MARK, CHECK_PATH, pagesShown } from './lib/page-check.mjs';
 
 const win = process.platform === 'win32';
 const DEAD_A = 0x7ffffff0; // fake owner pids: valid, and free on any test machine
@@ -187,6 +190,13 @@ try {
 
   // ---------------------------------------------------------------- T6: two updaters at once
   {
+    const f = fixture(), lock = updateLockFile(f);
+    fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, birth: 'born-1', startedAt: '2026-01-02T03:04:05.000Z', workspace: 'elsewhere', journal: 'x' }));
+    const held = begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: DEAD_B, snapshot: snapOf({ [process.pid]: 'born-1' }) });
+    check('T6 a held update lock: the message names its process, workspace and file, and the lock stays',
+      !held.ok && held.code === 'txn-pending' && held.message.includes(`pid ${process.pid}, workspace elsewhere, since 2026-01-02`) && held.message.includes(`no Dodd runs on another computer or in another container that shares the folder, it is safe to delete ${lock}`) && fs.existsSync(lock), held.message);
+  }
+  {
     const f = fixture();
     const live = snapOf({ [process.pid]: 'born-1' });
     const a = begin({ workspace: f.ws, root: f.root, from: f.from, ownerPid: process.pid, snapshot: live });
@@ -259,6 +269,12 @@ try {
     check('T7 same pid and birth: live', !lockHolderGone({ pid: P, birth: 'b1' }, { snapshot: snapOf({ [P]: 'b1' }) }));
     const broken = () => { throw new Error('no process listing'); };
     check('T7 no OS identity and the pid exists: live (not stolen)', !lockHolderGone({ pid: P, birth: 'b1' }, { snapshot: broken }));
+    // Another container on the folder can have a living holder with this number; process 1 is Dodd in a container without an init.
+    const here = place(), away = here.replace(os.hostname(), 'another-host'), again = here.replace(/\d+\]$/, '1]');
+    const at = (where, pid = P) => lockHolderGone({ pid, birth: 'b1', at: where }, { snapshot: snapOf({ [pid]: 'b2' }) });
+    check('T7 a number in use here says nothing about a holder on another computer or in another container', !at(away) && at(here) && at(again));
+    check('T7 a free number of a holder elsewhere: stale, as before', at(away, DEAD_A));
+    if (process.platform !== 'win32') check('T7 process 1: live, and stale only with another start', !lockHolderGone({ pid: 1, birth: 'b1' }, { snapshot: snapOf({ 1: 'b1' }) }) && at(here, 1));
     check('T7 a lock record with no valid pid: stale', lockHolderGone({ pid: 'x' }, { snapshot: broken }));
     check('T7 no OS identity and the pid is free: stale', lockHolderGone({ pid: DEAD_A, birth: 'b1' }, { snapshot: broken }));
     check('T7 the PID disappeared after a snapshot captured the lock holder',
@@ -272,6 +288,84 @@ try {
     startTxn(f, { ownerPid: P, snapshot: snapOf({ [P]: 'b1' }) });
     const r = rec(f, { snapshot: snapOf({ [P]: 'b2' }) });
     check('T7 recovery takes over a lock whose pid was reused', r.ok && r.action === 'abandoned');
+  }
+
+  // ---------------------------------------------------------------- T7: a listing that says nothing about the lock's number
+  {
+    const P = process.pid; // a number that answers
+    const HELD = { pid: P, birth: 'b1' };
+    const FAILS = () => { throw new Error('no process listing'); };
+    /** One made-up listing per call, the last one again after that; `calls` counts them. */
+    const listings = (...each) => {
+      const f = () => each[Math.min(f.calls++, each.length - 1)]();
+      f.calls = 0;
+      return f;
+    };
+    const judged = (holder, ...each) => {
+      const snapshot = listings(...each);
+      return `${lockHolderGone(holder, { snapshot }) ? 'gone' : 'live'} after ${snapshot.calls}`;
+    };
+    const says = (name, want, got) => check(name, got === want, `${got}, not ${want}`);
+    const NAMELESS = snapOf({ [P]: undefined }); // a row without a birth
+    const HOLDER = snapOf({ [P]: 'b1' }), OTHER = snapOf({ [P]: 'b2' });
+    says('T7 the number went to a new process after the listing: a fresh one proves the holder gone', 'gone after 2', judged(HELD, NOBODY, OTHER));
+    says('T7 ...also when the first listing has the number without a birth', 'gone after 2', judged(HELD, NAMELESS, OTHER));
+    says('T7 a living holder that the first listing missed keeps the lock', 'live after 2', judged(HELD, NOBODY, HOLDER));
+    says('T7 a living holder that was listed without a birth keeps the lock', 'live after 2', judged(HELD, NAMELESS, HOLDER));
+    says('T7 a number that no listing knows: live, asked once more and not again', 'live after 2', judged(HELD, NOBODY));
+    says('T7 a birth that no listing can read: live', 'live after 2', judged(HELD, NAMELESS));
+    says('T7 the fresh listing fails: live', 'live after 2', judged(HELD, NOBODY, FAILS));
+    says('T7 the first listing fails: live', 'live after 1', judged(HELD, FAILS, OTHER));
+    says('T7 one listing is enough for the holder itself', 'live after 1', judged(HELD, HOLDER, OTHER));
+    says('T7 one listing is enough for another process', 'gone after 1', judged(HELD, OTHER, HOLDER));
+    says('T7 one listing is enough for a free number', 'gone after 1', judged({ pid: DEAD_A, birth: 'b1' }, NOBODY));
+    says('T7 one listing is enough when the lock has no birth to compare', 'live after 1', judged({ pid: P, birth: null }, NOBODY, OTHER));
+
+    if (process.platform === 'linux') {
+      // A thread answers to its number, and no listing has it: this program's own thread stands for another program's.
+      const thread = fs.readdirSync('/proc/self/task').map(Number).find((t) => t !== P);
+      const [boot, ticks] = processSnapshot().get(P).birth.split(':');
+      const BEFORE = `00000000-0000-4000-8000-000000000000:${ticks}`; // from another start of the computer
+      const asked = (pid, birth) => judged({ pid, birth }, NOBODY);
+      says('T7 a number from before the last start of the computer that a thread has now: gone', 'gone after 1', asked(thread, BEFORE));
+      says('T7 ...a process has it that no listing knows: live', 'live after 2', asked(P, BEFORE));
+      says('T7 ...a thread has it, but the holder is from this start and can live in a container: live', 'live after 2', asked(thread, `${boot}:${ticks}`));
+      says('T7 ...a thread has it, but the birth is written by Windows: live', 'live after 2', asked(thread, '2026-12-29T01:10:11.1234560Z'));
+      says('T7 ...a thread has it, but the lock has no birth: live', 'live after 1', asked(thread, null));
+      const read = fs.readFileSync;
+      for (const [file, name] of [[`/proc/${thread}/status`, "the thread's"], ['/proc/sys/kernel/random/boot_id', "this start's"]]) {
+        for (const [how, answer] of [['cannot be read', () => { throw new Error('unreadable'); }], ['is empty', () => '']]) {
+          let got;
+          fs.readFileSync = (f, ...rest) => (f === file ? answer() : read(f, ...rest));
+          try { got = asked(thread, BEFORE); } finally { fs.readFileSync = read; }
+          says(`T7 ...${name} record ${how}: live`, 'live after 2', got);
+        }
+      }
+      const t = fixture();
+      startTxn(t, { ownerPid: thread, snapshot: snapOf({ [thread]: BEFORE }) });
+      const back = rec(t, { snapshot: processSnapshot });
+      check('T7 recovery goes on when a thread has the crashed updater\'s number', back.ok && back.action === 'abandoned', back.code);
+    }
+
+    // Recovery keeps the listing it took for the lock: the fresh one must be a new one, and serves the journal's check too.
+    const f = fixture();
+    startTxn(f, { ownerPid: P, snapshot: HOLDER });
+    const held = fs.readFileSync(updateLockFile(f), 'utf8');
+    for (const [name, ...each] of [['is only in the fresh listing', NOBODY, HOLDER], ['is in no listing', NOBODY], ['cannot be listed again', NOBODY, FAILS]]) {
+      const r = rec(f, { snapshot: listings(...each) });
+      check(`T7 recovery leaves the lock to a living updater that ${name}`, !r.ok && r.code === 'txn-live' && fs.readFileSync(updateLockFile(f), 'utf8') === held && journalState(f) === 'prepared', JSON.stringify(r));
+    }
+    const snapshot = listings(NOBODY, OTHER);
+    const r = rec(f, { snapshot });
+    check('T7 recovery goes on when the crashed updater\'s number went to a new process after its listing', r.ok && r.action === 'abandoned' && snapshot.calls === 2, `${r.code ?? r.action} after ${snapshot.calls}`);
+    // The lock file is gone, only the journal names the updater.
+    const g = fixture();
+    startTxn(g, { ownerPid: P, snapshot: HOLDER });
+    fs.rmSync(updateLockFile(g));
+    const alive = rec(g, { snapshot: listings(NOBODY, HOLDER) });
+    const gone = rec(g, { snapshot: listings(NOBODY, OTHER) });
+    check('T7 the same without a lock file: a living updater is left alone', alive.code === 'txn-live', JSON.stringify(alive));
+    check('T7 ...and a dead one whose number is in use again is recovered', gone.ok && gone.action === 'abandoned', gone.code);
   }
 
   // ---------------------------------------------------------------- T6: two workspaces on one versions root
@@ -493,6 +587,45 @@ try {
   for (const l of links) fs.rmSync(l, { force: true }); // links first, never followed
   for (const l of links) fs.rmSync(`${l}.txn-flip`, { force: true });
   fs.rmSync(base, { recursive: true, force: true, maxRetries: 3 });
+}
+
+// ------------------------------------------------------------------ whether a dashboard shows its pages (lib/page-check.mjs)
+{
+  // Installed versions ask the next release for this address and these words, so neither may ever change. Written out here on purpose.
+  const pageFile = new URL('../../apps/control-plane/app/update-check/page.tsx', import.meta.url);
+  check('pages: the dashboard still has the page that installed versions ask for', CHECK_PATH === '/update-check' && CHECK_MARK === 'data-update-check="ok"'
+    && fs.existsSync(pageFile) && fs.readFileSync(pageFile, 'utf8').includes('<p data-update-check="ok">'));
+  let answer;
+  const asked = [];
+  const server = http.createServer((req, res) => { asked.push(req.url); answer(res); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const { port } = server.address();
+  const look = (handler, more = {}) => { answer = handler; asked.length = 0; return pagesShown(port, { timeoutMs: 1500, pauseMs: 20, ...more }); };
+  const status = (code, body = '') => (res) => { res.statusCode = code; res.end(body); };
+  const sound = await look(status(200, `<main><p ${CHECK_MARK}>x</p></main>`));
+  check('pages: a page with its content passes, asked once', sound.ok && asked.join() === CHECK_PATH, JSON.stringify([sound, asked]));
+  const error = await look(status(500, 'This page could not be shown'));
+  check('pages: an error answer is not the page, after ten of them', !error.ok && /error 500/.test(error.why) && asked.length === 10, JSON.stringify([error, asked]));
+  const data = await look(status(200, '<script>self.__next_f.push([1,"{\\"data-update-check\\":\\"ok\\"}"])</script>'));
+  check('pages: the words in the data that goes with a page do not count', !data.ok && /without its content/.test(data.why), JSON.stringify(data));
+  let n = 0;
+  const later = await look((res) => status(++n < 10 ? 500 : 200, n < 10 ? '' : CHECK_MARK)(res));
+  check('pages: nine errors and then the page pass', later.ok, JSON.stringify(later));
+  const open = await look((res) => { res.write(`<p ${CHECK_MARK}>`); }); // the rest of the page never comes
+  check('pages: the content is enough, the end of the page is not waited for', open.ok, JSON.stringify(open));
+  const from = Date.now();
+  const none = await look(() => {});
+  check('pages: no answer ends at the time limit', !none.ok && /no page came/.test(none.why) && Date.now() - from >= 1400 && Date.now() - from < 6000, JSON.stringify([none, Date.now() - from]));
+  const cut = await look(() => {}, { timeoutMs: 100, stop: () => true });
+  check('pages: asked to stop, it does', !cut.ok && asked.length === 0, JSON.stringify(cut));
+  let stopped = false;
+  let cutFrom = Infinity;
+  const during = await look(() => { cutFrom = Date.now(); stopped = true; }, { timeoutMs: 20_000, stop: () => stopped }); // the request has arrived, and gets no answer
+  check('pages: asked to stop while a request hangs, it does at once', !during.ok && stopped && Date.now() - cutFrom < 5000, JSON.stringify([during, asked, Date.now() - cutFrom]));
+  server.closeAllConnections();
+  await new Promise((r) => server.close(r));
+  const gone = await pagesShown(port, { timeoutMs: 60_000, pauseMs: 20 });
+  check('pages: a server that has ended is not waited for to the time limit', !gone.ok && /nothing answers on its port/.test(gone.why), JSON.stringify(gone));
 }
 
 console.log(`update-transaction selftest: ${passed}/${passed + failed} passed (${process.platform}/${process.arch})`);

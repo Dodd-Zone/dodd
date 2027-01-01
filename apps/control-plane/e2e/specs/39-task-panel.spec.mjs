@@ -14,6 +14,7 @@ import { focusSeen, scrolled, tabScrollsNothing } from "../lib/device.mjs";
 import { eventually, keepMine, settle } from "../lib/page.mjs";
 import { expectRecord, settled } from "../lib/record.mjs";
 import { flow } from "../lib/spec.mjs";
+import { expectNoQuestion, expectOldTitleBack, expectTitleKept, TITLE_LOSSES } from "../lib/title-kept.mjs";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-task-panel-")));
 const ws = path.join(root, "ws");
@@ -222,16 +223,17 @@ for (const [name, key, holds] of HELD) {
       await go(url(`?task=${id(key)}`));
       await panel(page).getByText(`Notes of ${key}`).first().waitFor();
       await settled(page);
+      // Held back: the page's next read of the task (Enter then comes before it has seen the half file), or the save itself.
+      // Before a key is pressed: a request sent right after `page.route` can pass it by.
+      let release;
+      const gate = new Promise((done) => { release = done; });
+      const address = holds === "read" ? (u) => u.pathname === "/api/tasks/record" : isTask(key);
+      await page.route(address, async (route) => { await gate; await route.continue().catch(() => {}); });
       await panel(page).locator("[data-part=rename]").click();
       const field = panel(page).getByRole("textbox", { name: "Title", exact: true });
       const kept = async (words) => assert.deepEqual([await field.evaluate((e) => e === document.activeElement, null, { timeout: 1000 }).catch(() => false), await field.inputValue({ timeout: 1000 }).catch(() => null)], [true, "Mine"], words);
       await page.keyboard.type("Mine");
       const whole = file(key);
-      // Held back: the page's next read of the task (Enter then comes before it has seen the half file), or the save itself.
-      let release;
-      const gate = new Promise((done) => { release = done; });
-      const address = holds === "read" ? (u) => u.pathname === "/api/tasks/record" : isTask(key);
-      await page.route(address, async (route) => { await gate; await route.continue().catch(() => {}); });
       if (holds === "read") put(fileOf(ws, numbers[key]), "---\ntitle: [half\n");
       const sent = page.waitForRequest((r) => r.method() === "PATCH" && isTask(key)(new URL(r.url())));
       await page.keyboard.press("Enter");
@@ -265,6 +267,78 @@ for (const [name, key, holds] of HELD) {
     }
   });
 }
+
+// The file can be read again while the question stands: what "Discard changes" drops is not saved on the way out, and one yes is enough.
+for (const way of ["closing", "another row"]) {
+  flow(`task.title-discard by ${way}`, desktop, async ({ page, go }) => {
+    try {
+      await go(url(`?task=${id("ATLAS-154")}`));
+      await panel(page).getByText("Notes of ATLAS-154").first().waitFor();
+      await settled(page);
+      await panel(page).locator("[data-part=rename]").click();
+      await page.keyboard.type("Dropped");
+      const whole = file("ATLAS-154");
+      put(fileOf(ws, numbers["ATLAS-154"]), "---\ntitle: [half\n");
+      const sentence = panel(page).getByText("The title can't be changed now. What you typed stays here.");
+      await sentence.waitFor();
+      if (way === "closing") await panel(page).getByRole("button", { name: "Close panel" }).click();
+      else await links(page).filter({ hasText: "Publish payout worker" }).click();
+      const asks = page.getByRole("alertdialog", { name: "Leave without saving?" });
+      await asks.waitFor();
+      put(fileOf(ws, numbers["ATLAS-154"]), whole);
+      await sentence.waitFor({ state: "detached" });
+      const writes = [];
+      page.on("request", (r) => { if (r.method() === "PATCH") writes.push(r.url()); });
+      await asks.getByRole("button", { name: "Discard changes" }).click();
+      if (way === "closing") await panel(page).waitFor({ state: "detached" });
+      else await panel(page).getByText("Notes of ATLAS-163").first().waitFor();
+      await settled(page);
+      assert.deepEqual([await asks.count(), writes], [0, []]);
+      assert.equal(file("ATLAS-154"), whole);
+    } finally {
+      writeTasks(ws);
+    }
+  });
+}
+
+// Enter on a title that was held, and refused (somebody else gave another title meanwhile): it is still not saved, so leaving still asks.
+flow("task.title-refused", desktop, async ({ page, go }) => {
+  try {
+    await go(url(`?task=${id("ATLAS-154")}`));
+    await panel(page).getByText("Notes of ATLAS-154").first().waitFor();
+    await settled(page);
+    await panel(page).locator("[data-part=rename]").click();
+    await page.keyboard.type("Mine");
+    put(fileOf(ws, numbers["ATLAS-154"]), "---\ntitle: [half\n");
+    await panel(page).getByText("The title can't be changed now. What you typed stays here.").waitFor();
+    writeTask(ws, numbers["ATLAS-154"], { key: "ATLAS-154", title: "Theirs", project: "ATLAS", priority: "p2", due: 4, body: "Notes of ATLAS-154.\n" });
+    const only = panel(page).getByText("Only Enter saves this title now.");
+    await only.waitFor();
+    const field = panel(page).getByRole("textbox", { name: "Title", exact: true });
+    await field.press("Enter");
+    await panel(page).getByText(/The title is now “Theirs”/).waitFor();
+    await only.waitFor();
+    await links(page).filter({ hasText: "Publish payout worker" }).click();
+    const asks = page.getByRole("alertdialog", { name: "Leave without saving?" });
+    await asks.getByRole("button", { name: "Keep editing" }).click();
+    await asks.waitFor({ state: "detached" });
+    assert.equal(await field.inputValue(), "Mine");
+    await field.press("Enter");
+    await eventually(() => assert.match(file("ATLAS-154"), /title: "?Mine"?/));
+    await field.waitFor({ state: "detached" });
+  } finally {
+    writeTasks(ws);
+  }
+});
+
+// An ordinary title whose save failed: the same question as for one that was held.
+const titled = () => ({
+  url: url(), name: "Add 429 Retry-After header unit tests", other: "Publish payout worker", writes: isTask("ATLAS-154"), restore: () => writeTasks(ws), stored: () => file("ATLAS-154"),
+  theirs: () => writeTask(ws, numbers["ATLAS-154"], { key: "ATLAS-154", title: "Theirs", project: "ATLAS", priority: "p2", due: 4, body: "Notes of ATLAS-154.\n" }),
+});
+for (const loss of TITLE_LOSSES) flow(`task.title-failed: ${loss.join(", ")}`, desktop, ({ page, go }) => expectTitleKept(page, go, loss, titled()));
+flow("task.title-failed: the old title again", desktop, ({ page, go }) => expectOldTitleBack(page, go, titled()));
+flow("task.title-saved asks nothing", desktop, ({ page, go }) => expectNoQuestion(page, go, titled()));
 
 // Notes, their checklist and the smaller fields: nothing typed is lost, lands on another task or replaces what nobody has seen.
 flow("task.notes", { server: "empty" }, async ({ page, phone, go }) => {

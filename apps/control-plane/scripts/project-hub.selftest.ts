@@ -10,9 +10,11 @@ import { registerHooks, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { calmZone } from "./lib/calm-zone";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "dodd-project-hub-")));
 process.env.DODD_HOME = root;
+process.env.TZ = calmZone();
 const put = (rel: string, text: string) => {
   fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
   fs.writeFileSync(path.join(root, rel), text);
@@ -64,7 +66,7 @@ void (async () => {
   // The shared counter, with a switch to have it fail as a whole.
   const noCounter = { on: false };
   const counter = await import("../lib/data/counts");
-  (globalThis as { doddCounter?: unknown }).doddCounter = { loadCounts: (now?: Date) => (noCounter.on ? Promise.reject(new Error("made up")) : counter.loadCounts(now)), loadOpenItems: counter.loadOpenItems, someRefused: counter.someRefused };
+  (globalThis as { doddCounter?: unknown }).doddCounter = { loadCounts: (now?: Date) => (noCounter.on ? Promise.reject(new Error("made up")) : counter.loadCounts(now)), countsOfPage: (): Promise<unknown> => (globalThis as unknown as { doddCounter: { loadCounts: () => Promise<unknown> } }).doddCounter.loadCounts(), loadOpenItems: counter.loadOpenItems, someRefused: counter.someRefused };
   const stubs = fs.mkdtempSync(path.join(tmpdir(), "dodd-project-hub-stub-"));
   const stub = path.join(stubs, "counts.cjs");
   fs.writeFileSync(stub, "module.exports = globalThis.doddCounter;\n");

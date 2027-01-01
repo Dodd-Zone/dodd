@@ -66,6 +66,16 @@ test("what the server refuses stands at its field", async () => {
   }
   assert.equal(fs.readFileSync(path.join(root, SETTINGS), "utf8"), before, "a refusal writes nothing");
 
+  // The folder of another project is refused at its field: a session there would find neither. One inside it, and one that isn't there, stay the person's choice.
+  const theirs = path.join(root, "ledger");
+  fs.mkdirSync(path.join(theirs, "inner"), { recursive: true });
+  assert.equal((await add({ key: "BOOKS", name: "Books", dir: theirs })).status, 201);
+  const twice = await add({ key: "NEW", name: "New one", dir: theirs });
+  assert.deepEqual([twice.status, refusedAt(twice.issues ?? [])], [400, { fields: { dir: "This folder is a folder of the project Books (BOOKS). A session there could belong to either, so nothing was saved." }, rest: [] }]);
+  assert.equal((await add({ key: "INNER", name: "Inner", dir: path.join(theirs, "inner") })).status, 201);
+  assert.equal((await add({ key: "LATER", name: "Later", dir: path.join(root, "not-there") })).status, 201);
+  fs.writeFileSync(path.join(root, SETTINGS), before);
+
   // What stopped the write is said in words, without a path of this computer or a code.
   for (const [code, words] of [
     ["ENOSPC", "The list of projects (content/tasks/settings.yaml) can't be written: the disk is full. Check that it can be written to, then try again."],
@@ -83,9 +93,41 @@ test("what the server refuses stands at its field", async () => {
     assert.deepEqual([status, error], [500, words]);
   }
   assert.equal(fs.readFileSync(path.join(root, SETTINGS), "utf8"), before, "nothing was written");
+  // The turn to write is taken in .dodd: with that folder in the way, it is named and not the settings.
+  fs.rmSync(path.join(root, ".dodd/run"), { recursive: true, force: true });
+  put(".dodd/run", "x");
+  const stuck = await add({ key: "NEW", name: "New one" });
+  assert.equal(stuck.status, 500);
+  assert.match(stuck.error!, /^Dodd's folder \.dodd can't be written/);
+  fs.rmSync(path.join(root, ".dodd/run"));
+  // So too when the file that gives out the turns can't be opened: the database's own error has no system code.
+  fs.rmSync(path.join(root, ".dodd/run"), { recursive: true, force: true });
+  fs.mkdirSync(path.join(root, ".dodd/run/task-writes.sqlite"), { recursive: true });
+  assert.match((await add({ key: "NEW", name: "New one" })).error!, /^Dodd's folder \.dodd can't be written/);
+  fs.rmSync(path.join(root, ".dodd/run"), { recursive: true });
 
   // Two at the same moment: the store has the last word.
   assert.deepEqual(refusedAt([{ field: "projects", message: "That project key already exists." }, { field: "project", message: "name Sample is used twice" }]), { fields: { key: "Another project has this key.", name: "Another project has this name." }, rest: [] });
+
+  // The form asks before it saves a folder that isn't there, wherever that is. Other callers aren't asked.
+  const away = path.join(path.dirname(root), "dodd-not-there");
+  const asked = await add({ key: "NEW", name: "New one", dir: away, checkDir: true }) as { status: number; code?: string };
+  assert.deepEqual([asked.status, asked.code], [422, "folder"]);
+  assert.equal((await add({ key: "NEW", name: "New one", dir: "ledger", checkDir: true })).status, 422, "no whole path is no folder");
+  const file = await add({ key: "NEW", name: "New one", dir: path.join(root, SETTINGS), checkDir: true });
+  assert.deepEqual([file.status, refusedAt(file.issues ?? [])], [400, { fields: { dir: "This is a file. Choose a folder." }, rest: [] }]);
+  assert.equal(fs.readFileSync(path.join(root, SETTINGS), "utf8"), before, "a question writes nothing");
+  const { HOME, USERPROFILE } = process.env;
+  Object.assign(process.env, { HOME: root, USERPROFILE: root });
+  try {
+    assert.equal((await add({ key: "NEW", name: "New one", dir: "~/content", checkDir: true })).status, 201);
+  } finally {
+    Object.assign(process.env, { HOME, USERPROFILE });
+    if (HOME === undefined) delete process.env.HOME;
+    if (USERPROFILE === undefined) delete process.env.USERPROFILE;
+  }
+  assert.ok(fs.readFileSync(path.join(root, SETTINGS), "utf8").includes(`dir: ${path.join(root, "content")}`), "~ is written out");
+  fs.writeFileSync(path.join(root, SETTINGS), before);
 
   put("content/projects/broken/project.yaml", "version: 1\nkey: [\n");
   const broken = refusedAt((await add({ key: "NEW", name: "New one" })).issues ?? []);

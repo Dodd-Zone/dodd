@@ -230,7 +230,7 @@ try {
     fs.mkdirSync(path.dirname(held), { recursive: true });
     fs.writeFileSync(held, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
     const r = await write((await preview()).planId);
-    check('a write is refused while another lock write holds packs-write.lock', !r.ok && r.code === 'write-running' && lockText() === before && fs.existsSync(held), JSON.stringify(r));
+    check('a write is refused while another lock write holds packs-write.lock', !r.ok && r.code === 'write-running' && /on another computer or in another container/.test(r.message) && r.message.includes(held) && lockText() === before && fs.existsSync(held), JSON.stringify(r));
     fs.writeFileSync(held, JSON.stringify({ pid: 0x7ffffff0, startedAt: new Date().toISOString() }));
     const r2 = await write((await preview()).planId);
     check('a lock left by a process that is gone is taken over, and released afterwards', r2.ok && !fs.existsSync(held), JSON.stringify(r2));

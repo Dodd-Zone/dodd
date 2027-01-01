@@ -1,15 +1,17 @@
 // Project knowledge actions a host can grant (gh-contract 4.6). A view proposes; it
 // never applies. The apply stays the owner's click on the review page.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ActionError, defineAction, type ActionContext } from "@dodd/core-lib/actions";
-import { releaseLock, takeLock } from "@dodd/core-lib/locks";
+import { takeLock, timeBeside, type LockHolder } from "@dodd/core-lib/locks";
 import { validateToolArguments, type ToolInputSchema } from "@dodd/core-lib/pack-tools";
 import { z } from "zod";
 import { createProjectContextService, ProjectContextError } from "./index.ts";
 import { destinationOf, providerFor, readFeed, sendTrigger } from "./project-feeds.ts";
-import { ignoredByGit, projectFolder, ProjectFileError, readProjectFile, writeProjectFile } from "./project-files.ts";
+import { dropUnfinished, ignoredByGit, projectFolder, ProjectFileError, readProjectFile, writeProjectFile } from "./project-files.ts";
+import { dead, place } from "@dodd/core-lib/lock-owner";
+import { giveBack, holds } from "./update-lock.ts";
 
 /**
  * What a host passes for a granted view. `view` is the effective capability set the host
@@ -81,11 +83,18 @@ export const ProjectDataSaveInput = z.object({
   /** The sha256 of the saved file the view last read, or "none" when it expects no file. */
   ifRevision: z.union([z.string().regex(/^[a-f0-9]{64}$/), z.literal("none")]).optional(),
 }).strict();
-// A lock left by a process that no longer runs does not block the next save.
-const deadHolder = (holder: object) => {
-  const pid = (holder as { pid?: unknown }).pid;
-  if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
+// A lock of a process of this system that no longer runs does not block the next save. Any other counts as left once it is older
+// than a save takes, whoever holds it: a process of another system (WSL beside Windows) can't be looked up here, and a process
+// number that runs may be another program's by now. A holder that was only paused for so long is told that it was not saved
+// (perform, below). Dodd up to 0.66.3 wrote no place; such a lock is judged as one of here.
+const SAVE_LOCK_MS = 60_000;
+/** Tells two Linux machines with one host name apart: place() is the same on both. */
+const bootId = () => { try { return fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim(); } catch { return null; } };
+const leftBehind = (lock: string) => (holder: LockHolder) => {
+  const { at = place(), boot = bootId() } = holder as { at?: unknown; boot?: unknown };
+  if (boot === bootId() && dead({ ...holder, at })) return true;
+  // Also when it is dated ahead: the clock was set back since.
+  try { return Math.abs(timeBeside(lock) - fs.statSync(lock).mtimeMs) > SAVE_LOCK_MS; } catch { return false; }
 };
 const saveFile = (name: string) => `_local/app/${name}.json`;
 function savedRevision(dir: string, name: string): string {
@@ -116,15 +125,19 @@ export const projectDataSaveAction = defineAction({
     if (!ignoredByGit(ctx.workspaceRoot, `${directory}/${saveFile(name)}`)) throw new ActionError("not-ignored");
     const lockDir = path.join(ctx.workspaceRoot, ".dodd", "locks");
     fs.mkdirSync(lockDir, { recursive: true });
-    const lock = path.join(lockDir, "project-saves.lock");
-    if (!takeLock(lock, { pid: process.pid }, { isStale: deadHolder }).ok) throw new ActionError("stale");
+    const lock = path.join(lockDir, "project-saves.lock"), token = randomUUID();
+    if (!takeLock(lock, { pid: process.pid, at: place(), boot: bootId(), token }, { isStale: leftBehind(lock) }).ok) throw new ActionError("stale");
     try {
+      // The save before this one may have lost the lock while it was paused. Before its last look at the lock (the check below),
+      // it finds that the lock is not its own; after it, the file that it would rename is gone. Either way it wrote nothing.
+      dropUnfinished(dir, path.posix.dirname(saveFile(name)));
       if (ifRevision !== undefined && savedRevision(dir, name) !== ifRevision) throw new ActionError("stale");
-      writeProjectFile(dir, saveFile(name), text);
+      writeProjectFile(dir, saveFile(name), text, () => { if (!holds(lock, token)) throw new ActionError("stale"); });
     } catch (error) {
       if (error instanceof ActionError) throw error;
-      throw new ActionError("out-of-scope");
-    } finally { releaseLock(lock); }
+      // ENOENT: a save that lost the lock and went on late dropped this one's unfinished file.
+      throw new ActionError(holds(lock, token) && (error as NodeJS.ErrnoException).code !== "ENOENT" ? "out-of-scope" : "stale");
+    } finally { giveBack(lock, token); }
     return { value: { name, revision: createHash("sha256").update(text).digest("hex") }, revision: createHash("sha256").update(text).digest("hex") };
   },
 });

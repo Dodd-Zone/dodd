@@ -1,0 +1,36 @@
+// What the files of better-sqlite3 must be: the maker's name of each and its SHA-256. ensure-native.mjs takes no other.
+// Their release on GitHub can be changed at any time, so these sums pin what it held when they were written down.
+// ABI 137 is Node 24, 141 is Node 25 and 147 is Node 26. After a new version of better-sqlite3 in pnpm-lock.yaml (the self-test says so):
+//   gh api repos/WiseLibs/better-sqlite3/releases/tags/v<version> --jq '.assets[] | select(.name | test("-node-v(137|141|147)-")) | "  \"\(.name)\": \"\(.digest[7:])\","'
+export const NATIVE_SUMS = {
+  "better-sqlite3-v12.10.1-node-v137-darwin-arm64.tar.gz": "5457323d8d120cefee04776bf9bfdc3419f0a346c90605194fca3e4d9bc5ad54",
+  "better-sqlite3-v12.10.1-node-v137-darwin-x64.tar.gz": "bbe7ac24a36bfbfea3f9b6fc1fea9a24363884657f25fae6e89e8d08b9ba5c14",
+  "better-sqlite3-v12.10.1-node-v137-linux-arm.tar.gz": "ec95182f0749cccf9d08b7aabdf4675914561fe133d2c2a3d9dc166647dd4489",
+  "better-sqlite3-v12.10.1-node-v137-linux-arm64.tar.gz": "58e5cc8075289741a88ee26967aa5910ad598f4115ece4d95a82a4bb089bec27",
+  "better-sqlite3-v12.10.1-node-v137-linux-x64.tar.gz": "151995a0d2c8e4bbfb514c04eaafaa0233653438d670659fbfbb76c2fe20b513",
+  "better-sqlite3-v12.10.1-node-v137-linuxmusl-arm.tar.gz": "45b40a9bf9aa62d31407c3e96df673d138e476b70b46febfe184ed37efe23c7a",
+  "better-sqlite3-v12.10.1-node-v137-linuxmusl-arm64.tar.gz": "4a664207633c951d8880aadc8f588611aacef51230c105442dbea5b191f47070",
+  "better-sqlite3-v12.10.1-node-v137-linuxmusl-x64.tar.gz": "a21c9ddde5490965e692949eb64abcf88d9a3548ce5adb526f6a28eb1cf372a3",
+  "better-sqlite3-v12.10.1-node-v137-win32-arm64.tar.gz": "c1a7b81a3abae041257aaa3c99636ccceb9257477bc611c39561eac2009c60de",
+  "better-sqlite3-v12.10.1-node-v137-win32-x64.tar.gz": "dea89f4ddf89244d8c6565224d5acd43afb3aad623b04de6fb831c310bb1cb60",
+  "better-sqlite3-v12.10.1-node-v141-darwin-arm64.tar.gz": "2afccd9457de344173aef63f5142f9e8888925745d5bf32217faa6b0144870a7",
+  "better-sqlite3-v12.10.1-node-v141-darwin-x64.tar.gz": "eafb9ec7b60ecfc97e0c03742279b5b22f20f0364cb691d4a1b5816f1db125e3",
+  "better-sqlite3-v12.10.1-node-v141-linux-arm.tar.gz": "9b58c3460aa9bd62f0d4102a833649f4ff87883267fd0e3c77a13704f954129d",
+  "better-sqlite3-v12.10.1-node-v141-linux-arm64.tar.gz": "7b7ad38fc1d12949cbbe1736db22369169fd9f889f86f32421341b32c33b88c5",
+  "better-sqlite3-v12.10.1-node-v141-linux-x64.tar.gz": "fc0cbe27f4c59be72a92fd8f7582052a679b1c52c0a784bf123410ce3f5b5ff9",
+  "better-sqlite3-v12.10.1-node-v141-linuxmusl-arm.tar.gz": "acae29d8befe8b7c6b0ca534b6e9f6073fd5d934af56142f8420f1ab334c428c",
+  "better-sqlite3-v12.10.1-node-v141-linuxmusl-arm64.tar.gz": "a7d31e57020ad67efcdea62d3f522268a166930c64dd8c6981a32dbd112bc419",
+  "better-sqlite3-v12.10.1-node-v141-linuxmusl-x64.tar.gz": "a7cc3cabc1d32b5d081a9f05d00c8671d7cdc151e40b4a3ae0e757b24c1540d3",
+  "better-sqlite3-v12.10.1-node-v141-win32-arm64.tar.gz": "dc789f8186410821a1abbc121092cb9e771ebbe64f19272564d089fcfe337337",
+  "better-sqlite3-v12.10.1-node-v141-win32-x64.tar.gz": "ca907cfb0f197c53ed03d4755bf19629115c2b92afe5effbca45fbf8b7ecb0be",
+  "better-sqlite3-v12.10.1-node-v147-darwin-arm64.tar.gz": "b9d9fb307aafd155800f30a0c3c0beb587936fafd45d2174db29b7047b61be9e",
+  "better-sqlite3-v12.10.1-node-v147-darwin-x64.tar.gz": "cd32f4632070b89131ab3f0cba2310160058bad18f26270101a2a141003ee7bb",
+  "better-sqlite3-v12.10.1-node-v147-linux-arm.tar.gz": "23b00a6b0cbe3d34d0a503841eb73b557fef4368378ac26080579a739094118f",
+  "better-sqlite3-v12.10.1-node-v147-linux-arm64.tar.gz": "5dbe2f5f664a1db9e237e6cac9b4f848af8bb456a503ef6b02ca5ed7692c27aa",
+  "better-sqlite3-v12.10.1-node-v147-linux-x64.tar.gz": "a9267293f31feb83f827add6fe05a1247fd3da8eb21c738ca7d02a6577b7f316",
+  "better-sqlite3-v12.10.1-node-v147-linuxmusl-arm.tar.gz": "29f67be4aa130891adca3ca08c68686662e40bdb4b96199438784b89431703da",
+  "better-sqlite3-v12.10.1-node-v147-linuxmusl-arm64.tar.gz": "5db32de895c8ed3b1b2936fc2c36ad3e83ff3cb8072af4b259d51e0867aa79f1",
+  "better-sqlite3-v12.10.1-node-v147-linuxmusl-x64.tar.gz": "b2d89d9d77b95cd4b1e384dde6d2ec880a5be9a7f78eacb6702945357eb85890",
+  "better-sqlite3-v12.10.1-node-v147-win32-arm64.tar.gz": "8097939fcc179b950dfdedea29b25f048a817ae642f16e37f0582e11c69554cc",
+  "better-sqlite3-v12.10.1-node-v147-win32-x64.tar.gz": "305c0022da5288a5be584708518c13af95c6e1cf0ea2ccbfc7e7db3c0706525c",
+};

@@ -28,12 +28,14 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from '../../../packages/core-lib/src/child-process.mjs';
+import { ELSEWHERE, installHolderGone, place, processBirth } from '../../../packages/core-lib/src/lock-owner.mjs';
 import { MANIFEST_FILE, RECEIPT_FILE, linkDestination, readManifest, sha256File, verifyTree, writeEntries } from './release-artifact.mjs';
 import { REPAIRABLE_NATIVE, isRuntimeExtra } from './doctor-artifact.mjs';
 import { fetchRelease, lockFileFor, verifyCached } from './release-fetch.mjs';
 import { pruneTombstones, readLock, releaseLock, retrying, takeLock } from '../../../packages/core-lib/src/locks.mjs';
 
+export { installHolderGone, processBirth };
 export const VERSIONS = 'versions';
 const STATE = 'state.json';
 const LEASES = 'leases';
@@ -249,46 +251,8 @@ const coded = (code, message) => Object.assign(new Error(message), { code });
 // Re-entrant within one process: a switch that holds the lock may install from the cache or roll back.
 const heldInstallLocks = new Map();
 
-/**
- * An exact identity of process `pid`'s start that never depends on the wall clock, or null when it cannot be
- * read: Windows its creation FILETIME; Linux the boot id and its start in clock ticks since boot (no btime
- * arithmetic: btime moves when the clock steps); elsewhere `ps -o lstart` read in the C locale and UTC.
- * Two reads for the same process are equal; a reused pid gives another value.
- */
-export function processBirth(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return null;
-  try {
-    if (process.platform === 'linux') {
-      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-      const ticks = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19];
-      const boot = fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
-      return /^\d+$/.test(ticks ?? '') && boot ? `linux:${boot}:${ticks}` : null;
-    }
-    if (win) {
-      const out = execFileSync('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToFileTimeUtc()`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 15000 }).trim();
-      return /^\d+$/.test(out) ? `win:${out}` : null;
-    }
-    const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15000, env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } }).trim();
-    return out ? `ps:${out}` : null;
-  } catch {
-    return null;
-  }
-}
 let ownBirth;
 const myBirth = () => (ownBirth === undefined ? (ownBirth = processBirth(process.pid)) : ownBirth);
-
-/**
- * Whether an install lock's holder is gone: an unreadable record, or a pid that is not running, as the
- * bootstrap CLI's lock.mjs judges it. A record the core wrote also carries its holder's `birth`
- * (processBirth): a running pid whose birth now differs exactly is another process (a reused pid). A record
- * without one (the CLI's) is judged by its pid alone, and a birth that cannot be read keeps the lock.
- */
-export function installHolderGone(h, { birthOf = processBirth } = {}) {
-  if (h.unreadable || !alive(h.pid)) return true;
-  if (typeof h.birth !== 'string') return false;
-  const now = birthOf(h.pid);
-  return now !== null && now !== h.birth;
-}
 
 /**
  * Take versions/.install.lock (the core's locks.mjs protocol; the record { pid, startedAt, by }, stale once
@@ -302,12 +266,12 @@ export function takeInstallLock(root, { by = 'dodd-core' } = {}) {
     let taken;
     try {
       const birth = myBirth();
-      taken = takeLock(file, { pid: process.pid, startedAt: new Date().toISOString(), by, ...(birth && { birth }) }, { isStale: (h) => installHolderGone(h) });
+      taken = takeLock(file, { pid: process.pid, startedAt: new Date().toISOString(), by, at: place(), ...(birth && { birth }) }, { isStale: (h) => installHolderGone(h) });
     } catch (e) {
       if (e.code === 'EISDIR') throw coded('busy', `${file} is a folder, not a lock: delete it, then run this again`);
       throw e;
     }
-    if (!taken.ok) throw coded('busy', `another install, update or rollback runs in ${root} (process ${taken.holder?.pid ?? 'unknown'}${taken.holder?.by ? `, ${taken.holder.by}` : ''}, ${taken.why}): wait for it, or delete ${file} if none runs`);
+    if (!taken.ok) throw coded('busy', `another install, update or rollback runs in ${root} (process ${taken.holder?.pid ?? 'unknown'}${taken.holder?.by ? `, ${taken.holder.by}` : ''}, ${taken.why}): wait for it. If it stays and that process isn't Dodd, and no Dodd runs ${ELSEWHERE}, it is safe to delete ${file}`);
   }
   heldInstallLocks.set(key, (heldInstallLocks.get(key) ?? 0) + 1);
   let done = false;

@@ -11,6 +11,7 @@ import type { Outcome } from "@dodd/core-lib/outcomes";
 import type { ProposalItem, QueueItem } from "@dodd/lessons";
 import type { Decision } from "@dodd/tasks";
 import type { FeedbackReport } from "@dodd/tasks/feedback";
+import { isUndecided, lastDecided, type Round } from "@dodd/tasks/round-model";
 import { groupName, KIND_WORD } from "@/lib/activation-view";
 import { REVIEW_KINDS, type ReviewAskedBy, type ReviewKind } from "@/lib/review-queue";
 import { visible } from "@/lib/unseen";
@@ -48,6 +49,8 @@ export interface ReviewHistoryRow {
   canRestore: boolean;
   /** It was posted where others read it: an idea that was sent as an issue. */
   posted?: true;
+  /** A round of which some questions still wait: it stands among what waits, too. */
+  waits?: true;
 }
 export interface ReviewHistoryQuery {
   kind?: ReviewKind[] | null;
@@ -110,6 +113,24 @@ export function questionRow(q: Decision, at: { project: string | null; task: { i
     decidedBy: q.answer?.decidedBy === "me" ? "me" : null, // stored for a click only
     target: at.task ? { label: at.task.label, href: taskHref(at.task.id) } : null,
   });
+}
+
+/** A round of questions, one row from its first answer on; null while nothing of it is decided. */
+export function roundRow(r: Round, project: string | null): ReviewHistoryRow | null {
+  const answered = r.questions.filter((q) => q.answer && !q.withdrawn).length, taken = r.questions.filter((q) => q.withdrawn), open = r.withdrawn ? 0 : r.questions.filter(isUndecided).length;
+  if (!answered && open) return null;
+  const newest = <T extends { at: string }>(all: (T | undefined)[]) => all.filter((x) => x !== undefined).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).at(-1);
+  const last = r.withdrawn ?? newest(taken.map((q) => q.withdrawn));
+  const parts = [`${answered} of ${r.questions.length} answered`, taken.length && `${taken.length} withdrawn`, open && `${open} still open`];
+  const made = row("round", r.id, {
+    title: r.title, project, outcome: answered ? "answered" : "withdrawn",
+    detail: answered ? parts.filter(Boolean).join(", ") : last!.reason,
+    // Its time is that of the last thing decided. Only the owner can answer, so an agent's later withdrawal leaves nobody to name.
+    decidedAt: lastDecided(r), decidedBy: !answered ? last!.by : last?.by === "agent" && last.at === lastDecided(r) ? null : "me",
+    target: { label: "Open its page", href: `/review/round/${r.id}` },
+  });
+  if (open) made.waits = true;
+  return made;
 }
 
 /** A decided lesson candidate. `byPage`: its lesson was approved with the same click. */

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { runGh } from './gh.mjs';
 import { readManifest, validateManifest } from './release-artifact.mjs';
 import { folderKind, inspectArtifactFolder, readReceipt, samePath, versionInfo } from './versions.mjs';
+import { ELSEWHERE } from '../../../packages/core-lib/src/lock-owner.mjs';
 
 /** The release PR title, and the subject of the release commit on stage. */
 export const RELEASE_TITLE = /^Release (\d+\.\d+\.\d+)$/;
@@ -126,7 +127,7 @@ export function releaseLockVerdict(holder, version, ctx) {
   // The same session rerunning the same version resumes, even when Windows has
   // already handed the old run's pid to another process.
   if (holder.version === version && holder.session && ctx.session && holder.session === ctx.session) return { stale: true, why: `a rerun of ${version} by the same session` };
-  if (holder.pid && holder.pid !== ctx.selfPid && ctx.alive(holder.pid)) return { stale: false, why: `${desc} is running now` };
+  if (holder.pid && holder.pid !== ctx.selfPid && ctx.alive(holder.pid)) return { stale: false, why: `${desc} is running now. If process ${holder.pid} isn't a release, and none runs ${ELSEWHERE}, it is safe to delete the lock file` };
   if (holder.version === version) return { stale: true, why: `a rerun of ${version} (its last --prepare stopped in phase ${holder.phase ?? '?'})` };
   if (holder.phase !== 'pr-open') return { stale: true, why: `${desc} stopped before its PR opened` };
   if (ctx.tagExists(holder.version)) return { stale: true, why: `release ${holder.version} is finished (tag v${holder.version})` };
@@ -389,10 +390,19 @@ export function prodBlockers(dir, { release, releaseCommit, prodVersion }) {
   return { layout, state, blockers };
 }
 
+/** The checks of the install: the name that --accept-skipped takes, and the name in the evidence. */
+export const INSTALL_CHECKS = {
+  doctor: 'doctor --quick on the staging copy',
+  'upgrade-plan': 'prod upgrade plan (read-only)',
+  smoke: 'staging smoke check',
+  packs: 'pack compatibility',
+};
+
 /**
- * One evidence row: { check, result: ok | failed | skipped | info | unchecked, detail }.
- * skipped: there is nothing to check. unchecked: there is, and it could not be checked. A row
- * that failed for one part and could not check another also carries `unchecked: true`.
+ * One evidence row: { check, result: ok | failed | skipped | not run | info | unchecked, detail }.
+ * skipped: there is nothing to check. not run: there is, and the check did not start. unchecked: it
+ * started, and could not check it. A row that failed for one part and could not check another also
+ * carries `unchecked: true`.
  */
 export const evidence = (check, result, detail = '') => ({ check, result, detail: String(detail ?? '').trim() });
 
@@ -403,14 +413,55 @@ export function doctorReleaseEvidence(result) {
     .filter(Boolean);
   const summary = lines.filter((line) => /\d+ failed, \d+ warning/.test(line)).pop() ?? lines.at(-1) ?? '';
   const fails = lines.filter((line) => /^FAIL\b/.test(line)).slice(0, 6);
+  // Without its summary line Doctor did not get to its end: that is no result.
+  if (!/\d+ failed, \d+ warning/.test(summary)) return evidence(INSTALL_CHECKS.doctor, 'unchecked', `doctor stopped before its end (exit ${result.status ?? 'none'}): ${summary}`);
   // A nonzero Doctor exit on the staging copy is informational for the release reviewer.
-  return evidence('doctor --quick on the staging copy', result.status === 0 ? 'ok' : 'info', [`exit ${result.status ?? 'none'}: ${summary}`, ...fails].join('\n'));
+  return evidence(INSTALL_CHECKS.doctor, result.status === 0 ? 'ok' : 'info', [`exit ${result.status ?? 'none'}: ${summary}`, ...fails].join('\n'));
 }
 
-const MARK = { ok: 'ok', failed: 'FAILED', skipped: 'skipped', info: 'info', unchecked: 'NOT CHECKED' };
+const MARK = { ok: 'ok', failed: 'FAILED', skipped: 'skipped', 'not run': 'NOT RUN', info: 'info', unchecked: 'NOT CHECKED' };
 
 /** The names of the checks that did not check everything they should have. */
 export const notCheckedRows = (rows) => rows.filter((r) => r.result === 'unchecked' || r.unchecked).map((r) => r.check);
+
+/** The checks of the install that gave no full answer: [{ id, check, why }]. --finish wants each one named. */
+export const skippedChecks = (rows) => Object.entries(INSTALL_CHECKS).flatMap(([id, check]) => {
+  const row = rows.find((r) => r.check === check && (r.result === 'not run' || r.result === 'unchecked' || r.unchecked));
+  return row ? [{ id, check, why: row.detail.replace(/\s*\r?\n\s*/g, '; ') }] : [];
+});
+
+// Read by --finish from the top of the release PR. A text without it is from an older release.mjs.
+const SKIPPED_LINE = /^<!-- release checks skipped: ([a-z, -]+) -->\r?$/m;
+
+/** The top of the release PR: the checks of the install that gave no full answer, for people and for --finish. */
+function skippedBlock(rows, version) {
+  const skipped = skippedChecks(rows);
+  const ids = skipped.map((s) => s.id).join(',');
+  const line = `<!-- release checks skipped: ${ids || 'none'} -->`;
+  if (!ids) return [line, ''];
+  return [
+    line,
+    `**${skipped.length} of the ${Object.keys(INSTALL_CHECKS).length} checks of the install did not run to the end:**`,
+    '',
+    ...skipped.map((s) => `- **${s.id}**, ${s.check}: \`${s.why.replaceAll('`', "'")}\``),
+    '',
+    `Check that by hand before you merge, or prepare again. \`release.mjs ${version} --finish\` refuses unless you add \`--accept-skipped ${ids}\`.`,
+    '',
+  ];
+}
+
+/**
+ * The checks that a release PR's text says were skipped: names from INSTALL_CHECKS, [] for none, or null
+ * when the text does not say. Only the part above the evidence counts: commits and notes below may quote the line.
+ */
+export function skippedInBody(body) {
+  const found = SKIPPED_LINE.exec(String(body ?? '').split(/^## /m)[0])?.[1];
+  if (!found) return null;
+  const ids = found.split(',').map((s) => s.trim());
+  if (ids.length === 1 && ids[0] === 'none') return [];
+  return ids.every((id) => Object.hasOwn(INSTALL_CHECKS, id)) ? ids : null;
+}
+
 const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
 
 /**
@@ -418,11 +469,14 @@ const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br
  * checklist for the reviewer. The command uses the operator's local account settings.
  */
 export function releasePrBody({ version, releaseCommit, rows, commits = [], notes = '', changelog = '', releaseNotes = '', stagingCommand = '' }) {
+  const found = rows.filter((r) => r.result === 'failed' || r.result === 'info').map((r) => r.check);
   const lines = [
+    ...skippedBlock(rows, version),
     `Release ${version}: merges \`${STAGE}\` (${String(releaseCommit).slice(0, 7)}, "Release ${version}") into \`${MAIN}\`.`,
     'Opened by `release.mjs --prepare`; docs/shipping.md, "Releasing", has the flow.',
     '',
-    ...(notCheckedRows(rows).length ? [`**Not everything was checked: ${notCheckedRows(rows).join(', ')}.** The evidence below says why. This does not stop the release; decide before you merge.`, ''] : []),
+    ...(notCheckedRows(rows).length ? [`**Not everything was checked: ${notCheckedRows(rows).join(', ')}.** The evidence below says why; decide before you merge.`, ''] : []),
+    ...(found.length ? [`**Look at these results before you merge: ${found.join(', ')}.**`, ''] : []),
     '## Evidence',
     '',
     '| Check | Result | Detail |',
@@ -443,7 +497,7 @@ export function releasePrBody({ version, releaseCommit, rows, commits = [], note
     `- [ ] Test it on staging${stagingCommand ? `: \`${stagingCommand}\`` : ''}, then the pages and jobs this release touches.`,
     `- [ ] Hold merges into \`${STAGE}\` until this PR is merged and \`--finish\` ran: a merge into \`${STAGE}\` now adds unreviewed commits to this PR (and \`--finish\` then refuses, or cannot fast-forward \`${STAGE}\`).`,
     '- [ ] Approve, then merge with **Create a merge commit** (not squash or rebase: `main` keeps the reviewed commits, and `--finish` checks for the merge).',
-    `- [ ] After the merge: \`node ops/scripts/release.mjs ${version} --finish\` (tags the merge, makes the GitHub release, fast-forwards \`${STAGE}\` to \`${MAIN}\`). See the account selection instructions in docs/shipping.md if you need a local override.`,
+    `- [ ] After the merge: \`node ops/scripts/release.mjs ${version} --finish\` (tags the merge, makes a draft of the GitHub release, fast-forwards \`${STAGE}\` to \`${MAIN}\`, and waits until the files are built and the release is published). See the account selection instructions in docs/shipping.md if you need a local override.`,
   );
   return `${lines.join('\n')}\n`;
 }

@@ -14,7 +14,7 @@ import {
 import {
   walkMarkdown, extractDateFromName, normalizeDate, safeResolveItem, titleOf,
 } from "./fs-utils";
-import { discoverJobDefinitions } from "@dodd/jobs";
+import { discoverJobDefinitions, isListedJob, loadWorkspaceConfig } from "@dodd/jobs";
 import { taskFileData } from "@dodd/tasks";
 import { definitionProblem, withoutContent } from "./format/invalid-file";
 import { externalModuleRoots } from "./pack-roots";
@@ -22,7 +22,7 @@ import { classifyPath, contentModel } from "./content-model";
 import type { ContentModel } from "./content-model-defaults";
 import { readDoc, readListing } from "./data/doc-cache";
 import { makeLogger } from "./logger";
-import { reuseWhileUnchanged } from "./content-watch";
+import { bumpContentGeneration, reuseWhileRootsUnchanged } from "./content-watch";
 
 const log = makeLogger("scan");
 
@@ -159,11 +159,13 @@ export interface SearchResult {
 // ---------- Jobs ----------
 // Discover <module>/jobs/*/config.yaml with the scheduler's own
 // parser and schema; return { jobId: { name, label, color, ...config } }.
-// Same sources as the scheduler (core modules, workspace moduleRoots, legacy folder).
+// Same sources as the scheduler (core modules, workspace moduleRoots, legacy folder), without the jobs that this workspace doesn't list.
 export const jobDefinitions = () => discoverJobDefinitions(ROOT, WORKSPACE_ROOT);
 export function loadJobsConfig({ jobs, errors } = jobDefinitions()): JobsConfig {
   const out: JobsConfig = {};
+  const ws = loadWorkspaceConfig(WORKSPACE_ROOT);
   for (const cfg of jobs) {
+    if (!isListedJob(cfg, ws)) continue;
     out[cfg.name] = {
       ...cfg,
       name: cfg.display.name,
@@ -195,7 +197,7 @@ export function loadJobsConfig({ jobs, errors } = jobDefinitions()): JobsConfig 
 export function reportsList(): Report[] {
   if (!fs.existsSync(OPS_RUNS_DIR)) return [];
   // Reused until something under ops-runs/ changes (lib/content-watch.ts).
-  return reuseWhileUnchanged("reports", [OPS_RUNS_DIR], scanReports);
+  return [...reuseWhileRootsUnchanged("reports", [OPS_RUNS_DIR], scanReports)];
 }
 
 function scanReports(): Report[] {
@@ -217,7 +219,7 @@ function scanReports(): Report[] {
       job,
       date,
       title: titleOf(data.title) || card.h1 || path.basename(filePath, ".md"),
-      summary: (data.summary as string) || card.lead || "",
+      summary: titleOf(data.summary) || card.lead || "",
       metrics: data.metrics || null,
       reviewed: data.reviewed === true,
       reviewed_at: data.reviewed_at || null,
@@ -293,7 +295,7 @@ export function buildItem(
     ...classification,
     status,
     title: titleOf(data.title) || card.h1 || path.basename(filePath, ".md").replace(/^README$/, classification.slug || classification.mission || "README"),
-    summary: (data.summary as string) || card.lead || "",
+    summary: titleOf(data.summary) || card.lead || "",
     metrics: data.metrics || null,
     reviewed: data.reviewed === true,
     reviewed_at: data.reviewed_at || null,
@@ -362,9 +364,26 @@ export function itemsList(): Item[] {
  *  `only`: those of one folder of content/, for a page that shows no other. */
 export function readItems(only?: string): ItemScan {
   const roots = itemRoots().filter((r) => !only || r.prefix === only);
-  const { items, problems } = reuseWhileUnchanged(only ? `items of ${only}` : "items", roots.map((r) => r.dir), () => scanItems(roots));
+  // No watcher tells of content.yaml, and it says what the documents are.
+  const model = contentModel();
+  if (scannedBy && scannedBy !== model) bumpContentGeneration();
+  scannedBy = model;
+  // Each folder by itself: a changed task has only the tasks looked at again, not every document there is.
+  const { items, problems } = joined(roots.map((r) => reuseWhileRootsUnchanged(`items of ${r.prefix}\n${r.dir}`, [r.dir], () => scanItems([r]))));
   return { items: [...items], problems };
 }
+let scannedBy: ContentModel | undefined;
+
+/** The scans of all folders as one, joined anew once one of them is another. */
+let lastJoined: { parts: ItemScan[]; scan: ItemScan } | undefined;
+function joined(parts: ItemScan[]): ItemScan {
+  if (parts.length === 1) return parts[0]!;
+  if (lastJoined?.parts.length === parts.length && parts.every((part, i) => part === lastJoined!.parts[i])) return lastJoined.scan;
+  const scan = { items: parts.flatMap((p) => p.items).sort(newestFirst), problems: parts.flatMap((p) => p.problems) };
+  lastJoined = { parts, scan };
+  return scan;
+}
+const newestFirst = (a: Item, b: Item) => (b.date || "").localeCompare(a.date || "") || b.mtime - a.mtime;
 
 function scanItems(roots: { dir: string; prefix: string }[]): ItemScan {
   const scan: ItemScan = { items: [], problems: [] };
@@ -373,11 +392,7 @@ function scanItems(roots: { dir: string; prefix: string }[]): ItemScan {
   // job prompts, as ops-job items).
   const model = contentModel();
   for (const r of roots) walkMarkdownToItems(r.dir, r.prefix, scan, model);
-  scan.items.sort((a, b) => {
-    const d = (b.date || "").localeCompare(a.date || "");
-    if (d !== 0) return d;
-    return b.mtime - a.mtime;
-  });
+  scan.items.sort(newestFirst);
   return scan;
 }
 

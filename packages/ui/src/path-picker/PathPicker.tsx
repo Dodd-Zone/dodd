@@ -8,7 +8,7 @@ import { useChosen } from '../select/use-chosen.tsx';
 import { useOptionList, type RowOption } from '../select/use-option-list.tsx';
 import { textOf } from '../text.ts';
 import type { OpenProps } from '../use-open.ts';
-import { cleanPath, inside, isPath, nameOfPath, samePath, splitPath } from './paths.ts';
+import { cleanPath, inside, instead, isPath, nameOfPath, samePath, splitPath } from './paths.ts';
 
 /** What is in one folder. */
 export interface PathListing {
@@ -57,8 +57,8 @@ export function PathPicker(props: PathPickerProps): ReactElement {
   const names = useField('PathPicker', rest);
   const { values, choose, posts } = useChosen({ value: value === undefined ? undefined : textOf(value), defaultValue: textOf(defaultValue), name, disabled, form: rest.form }, control);
   const current = values[0] ?? '';
-  /** What stands in the field instead of the value. `typed` is false for a folder that was only opened. */
-  const [text, setText] = useState<{ path: string; typed: boolean } | null>(null);
+  /** What stands in the field instead of the value. `typed` is false for a folder that was only opened. `start` is the folder that stood there before the typing. */
+  const [text, setText] = useState<{ path: string; typed: boolean; start: string } | null>(null);
   /** The other places are shown, not a folder. */
   const [elsewhere, setElsewhere] = useState(false);
   /** The folder that was asked for, and the listing that was here before the answer. */
@@ -70,7 +70,7 @@ export function PathPicker(props: PathPickerProps): ReactElement {
     onBrowse?.(folder || undefined);
   };
   const go = (folder: string) => {
-    setText({ path: inside(folder), typed: false });
+    setText({ path: inside(folder), typed: false, start: inside(folder) });
     browse(folder);
   };
   const take = (path: string) => {
@@ -146,6 +146,8 @@ export function PathPicker(props: PathPickerProps): ReactElement {
   // The host closed the list, or refused to open it: what was typed goes with it.
   if (!list.open && text !== null) setText(null);
 
+  // With nothing chosen it says where one is.
+  const opened = !current && list.open && here ? inside(here.path) : '';
   const typing = {
     ...list.aria,
     'aria-autocomplete': 'list',
@@ -155,14 +157,14 @@ export function PathPicker(props: PathPickerProps): ReactElement {
     autoCapitalize: 'none',
     spellCheck: false,
     placeholder: rest.placeholder ?? (foldersOnly ? 'Choose a folder' : 'Choose a file or folder'),
-    // With nothing chosen it says where one is.
-    value: text?.path ?? (current || (list.open && here ? inside(here.path) : '')),
+    value: text?.path ?? (current || opened),
     onChange: (e: ChangeEvent<HTMLInputElement>) => {
       e.stopPropagation(); // looking for something is no change of the form around it; a choice is
-      const path = e.target.value;
+      const start = text?.start ?? opened;
+      const path = instead(e.target.value, start, text?.path ?? opened);
       if (list.open) list.restart();
       else list.openList();
-      setText({ path, typed: true });
+      setText({ path, typed: true, start });
       const [folder] = splitPath(path);
       const shown = list.open ? (asked?.folder || textOf(listing?.path)) : splitPath(current)[0];
       if (folder && !samePath(folder, shown)) browse(folder);

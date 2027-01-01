@@ -26,11 +26,14 @@ const put = (rel: string, text: string) => {
 };
 process.on("exit", () => {
   try {
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   } catch (err) {
     if (process.platform !== "win32") throw err; // Windows keeps a watched folder until the process has ended
   }
 });
+
+/** The last day of 2026 as a change made now says it: with its year once that is over, by the UTC time in the log. */
+const LAST_DAY = new Date().getUTCFullYear() === 2026 ? "31 Dec" : "31 Dec 2026";
 
 test("what the Feed page says", async (t) => {
   put("dodd.config.yaml", "moduleRoots: []\n");
@@ -71,7 +74,7 @@ test("what the Feed page says", async (t) => {
     assert.equal(key, "ATLAS-1");
     assert.deepEqual((await says("type=task")), [
       `ATLAS-1 "Duplicate refund on retry" created | ${href}`,
-      `ATLAS-1 "Duplicate refund on retry" due date moved to 31 Dec, also changed: notes | ${href}`,
+      `ATLAS-1 "Duplicate refund on retry" due date moved to ${LAST_DAY}, also changed: notes | ${href}`,
       `ATLAS-1 "Duplicate refund on retry" moved to Doing | ${href}`,
       `ATLAS-1 "Duplicate refund on retry" linked to a session | ${href}`,
       `codex commented on ATLAS-1 "Duplicate refund on retry": Looks good: ship it, and mind the retry guard. | ${href}`,
@@ -129,6 +132,15 @@ test("what the Feed page says", async (t) => {
     for (const row of [`Asked "Ship on which day?" | /?question=${open!.id}`, `Asked "Freeze when?" | ${history(answered!.id)}`, `Asked "Freeze when?" | /?question=${same!.id}`, `Answered "Freeze when?": Friday | ${history(answered!.id)}`, `Withdrew "Still needed?": decided elsewhere | ${history(withdrawn!.id)}`]) {
       assert.ok(asked.includes(row), `${row}\nis not in\n${asked.join("\n")}`);
     }
+
+    // A round's rows lead to its page, for as long as it is there.
+    const { askRound, withdrawFromRound } = await import("@dodd/tasks/rounds");
+    const round = askRound(at.stateDir, { title: "How version 2 starts", settles: "The start.", asked_by: { kind: "session", ref: "someone" }, questions: [{ question: "Ship it?", kind: "text" }, { question: "When?", kind: "text" }] });
+    await next(); withdrawFromRound(at.stateDir, round.id, { question: "2", reason: "Doubled", by: "agent" });
+    const ofRound = async () => (await says("type=review")).filter((s) => s.includes("How version 2 starts"));
+    assert.deepEqual(await ofRound(), [`Asked 2 questions: "How version 2 starts" | /review/round/${round.id}`, `Withdrew question 2 of "How version 2 starts" | /review/round/${round.id}`]);
+    fs.rmSync(path.join(at.stateDir, "decisions", `${round.id}.json`));
+    assert.ok((await ofRound()).every((s) => s.endsWith("| -")), "one that is gone leads nowhere");
 
     // A kept report's row opens it for as long as it is there. A rejected one's says that and no more, and two are two.
     const feedback = await import("@dodd/tasks/feedback");
@@ -192,6 +204,13 @@ test("what the Feed page says", async (t) => {
       ["decision.answered", "Freeze when?", { detail: "Friday" }, 'Answered "Freeze when?": Friday'],
       ["decision.withdrawn", "Freeze when?", { detail: "decided elsewhere" }, 'Withdrew "Freeze when?": decided elsewhere'],
       ["decision.closed", "Freeze when?", { detail: "Friday" }, 'Question "Freeze when?" closed'],
+      ["round.asked", "How version 2 starts", { detail: "8" }, 'Asked 8 questions: "How version 2 starts"'],
+      ["round.asked", "How version 2 starts", { detail: "1" }, 'Asked 1 question: "How version 2 starts"'],
+      ["round.sent", "How version 2 starts", { detail: "3" }, 'Replied to 3 questions of "How version 2 starts"'],
+      ["round.sent", "How version 2 starts", { detail: "1" }, 'Replied to 1 question of "How version 2 starts"'],
+      ["round.replied", "How version 2 starts", { detail: "5" }, 'Replied to question 5 of "How version 2 starts"'],
+      ["round.withdrawn", "How version 2 starts", { detail: "5" }, 'Withdrew question 5 of "How version 2 starts"'],
+      ["round.withdrawn", "How version 2 starts", {}, 'Withdrew "How version 2 starts"'],
       ["review.approved", "Confirm signatures", { detail: "approved", ref: "lesson:confirm" }, 'Approved lesson "Confirm signatures"'],
       ["review.applied", "Retry policy", { ref: "update:ATLAS/u1" }, 'Applied knowledge update "Retry policy"'],
       ["review.declined", "Record the port", { detail: "declined", ref: "update:ATLAS/u2" }, 'Declined knowledge update "Record the port"'],
@@ -350,11 +369,11 @@ test("what the Feed page says", async (t) => {
     put(".dodd/updates/history/n.json", JSON.stringify({ schema: 1, source: "updater", attempt: "n1", state: "updated", startedAt: "2026-12-19T08:00:00.000Z", at: "2026-12-19T08:01:00.000Z", what: ["core 0.60.0 -> 0.61.0", "dodd-pack-torn 1.0.0 -> 1.1.0"] }));
     const { id } = store.create({ title: "Rate table", due: "2026-12-30" });
     await next(); store.update(id, { due: "2026-12-31" });
-    const row = `${id} "Rate table" due date moved to 31 Dec | /tasks?task=${id}`;
+    const row = `${id} "Rate table" due date moved to ${LAST_DAY} | /tasks?task=${id}`;
     const release = "Dodd core 0.61.0 installed: Dodd core 0.60.0 to 0.61.0, Torn 1.0.0 to 1.1.0 | /system?tab=versions";
     const found = (words: string, more = "") => says(`q=${encodeURIComponent(words)}${more}`);
     assert.deepEqual([await found("dodd CORE"), await found("torn 1.1.0 installed"), await found("to 1.1.0")], [[release], [], [release]]);
-    assert.deepEqual([await found('"rate table" due date moved to 31 dec'), await found(`"rate table" created`)], [[row], [`${id} "Rate table" created | /tasks?task=${id}`]]);
+    assert.deepEqual([await found(`"rate table" due date moved to ${LAST_DAY.toLowerCase()}`), await found(`"rate table" created`)], [[row], [`${id} "Rate table" created | /tasks?task=${id}`]]);
     fs.rmSync(path.join(ws, ".dodd/updates/history/n.json"));
     put("dodd.config.yaml", "moduleRoots: []\n");
     recheckContributions();

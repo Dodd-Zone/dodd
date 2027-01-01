@@ -65,11 +65,35 @@ instance:
 | `jobs.<name>.enabled` | Wins over the `enabled` of the job's `config.yaml`. Better use System > Jobs: a hand edit can start a run for a time that just passed |
 | `jobs.<name>.cron` | Five fields. Write `timezone` with it, and the time you mean there; don't convert |
 | `jobs.<name>.timezone` | A place, `Asia/Dubai`, never an offset. A wrong name takes the job off the schedule |
+| `jobs.<name>.secrets` | Names of secrets, never values, that a job needs although nothing in its module names them. Rarely needed: [What a job gets](jobs.md#what-a-job-gets-from-the-environment) |
 | `scheduler.paused` | Stops scheduled runs; **Run now** still works. What was paused is not run later |
 | `instance.kind: work` | Ideas that look private can't be made a public issue from this install |
 | `advisor.models` | More or other models for the [model advisor](lessons.md#the-model-advisor) |
+| `lessons.notFailures` | Answers that [are no failure](#answers-that-are-no-failure) although the command ends with an error code |
 | `release.publishRepos` | For maintainers: [release-only repositories](shipping.md#publishing-to-a-release-repo) |
 | `launch.strategy` | A pack starts and stops Dodd in place of the built-in launcher |
+
+### Answers that are no failure
+
+Dodd counts the failed commands of a session ([session facts](lessons.md#session-facts)). The last line that looks like an error names the failure, except right below a line
+such as `password:`, where it could be the value. Without
+such a line it is the first line. Some programs end with an error code although nothing failed. List what they say:
+
+```yaml
+lessons:
+  notFailures:
+    - HOLD
+    - "WAIT: not before"      # quotes, because of the colon
+```
+
+- An answer is not counted when one of its lines begins with an entry. Capitals matter, and `HOLD` doesn't match `HOLDING`.
+- If a line looks like an error, only that line is compared. So `HOLD` doesn't hide an error beside it. Only the usual English messages are recognized: another failure
+  below a listed answer isn't counted. So list the whole answer, not one short word that other programs print too.
+- An entry is plain text, not a pattern. A broken entry is skipped, and `dodd doctor` names it. The others still work.
+- The first 200 entries are used.
+- It applies from the next turn of a session. What was counted before stays counted.
+- **Before you go back to Dodd 0.66.3 or older, take `lessons` out of the file.** An older Dodd refuses the whole file because of it: paused jobs run again, Claude jobs stay off,
+  and `instance.kind` and your other settings don't count.
 
 ### A launch adapter
 
@@ -136,6 +160,33 @@ Set them where the program starts: the shell or your user's environment for the 
 
 The hooks' switches are in [lessons.md](lessons.md#the-hooks); also `DODD_PRESENCE=0` ([who is working](tasks-and-mcp.md#who-is-working-now)),
 `DODD_NOTICES=0` ([notices](tasks-and-mcp.md#notices)) and `DODD_VERIFY_ON_STOP=0` (no Worktrees pack checks at the end of a turn).
+
+### What a started program gets
+
+A program that Dodd starts gets the environment without the secrets that are not its own:
+
+| Program | Secrets it gets |
+| --- | --- |
+| Dashboard, scheduler, updater | What an installed module names, what `dodd.config.yaml` lists, what a feed or trigger in `.dodd/machine.yaml` uses, and the names of the agent programs, git, gh and pnpm |
+| MCP server | What a pack with tools declares; git's and gh's |
+| A job | [Its own](jobs.md#what-a-job-gets-from-the-environment) |
+| A pack's service or dashboard extension | What its module names |
+| git, gh, pnpm | Their sign-in, and what their settings name: `.gitconfig` with its included files, the repository's own settings, hooks, `.npmrc` |
+| What opens the browser, PowerShell, `ps` and the like | None |
+
+- Dodd looks for these names in the module folders that it loads, links included, and in each program's own settings files.
+- **When Dodd can't know, it hands the names on.** If one of these places can't be read or understood, or a pack holds more than 5000 files, the other names go
+  through too, and a line in the log says why. What a module declares in `requires.secrets` always counts.
+- Dodd's own names (`DODD_SERVICE_...`, `DODD_MCP_...` and the like) never go to a job, a module or a pack's tool, also when they are declared or listed.
+- The role's log in `.dodd/logs` names what was kept back, and so does the window when git, gh or a script of Dodd fails.
+- With `dodd start` the scheduler and the MCP server are processes of their own, so the dashboard itself runs with `DODD_SCHEDULER=0` and `DODD_MCP_HTTP=0`. What it starts
+  (an update, a restart, a job) gets these two only when you set them yourself.
+- A command that you type yourself (`dodd <pack command>`, a wrapped status line) runs in the environment of your shell.
+- On Windows a program that Dodd starts by its name (git, gh, pnpm, an agent, a job's `command`) comes from `PATH`, never from the folder it works in. For that Dodd sets
+  `NoDefaultCurrentDirectoryInExePath` to `dodd`, also in an agent's session. A value that you set yourself stays. A command that you type, a pack's service, tool or launcher, and
+  what a job's command starts in turn don't get it from Dodd.
+
+In the core, programs start through `packages/core-lib/src/child-process.mjs`; `ops/scripts/child-process.selftest.mjs` fails for a file that starts them another way.
 
 ### The optional MCP bridge
 

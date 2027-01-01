@@ -19,7 +19,7 @@ Run it after you edit the workspace by hand, or when a `dodd:*` skill looks wron
 | What | Where |
 | --- | --- |
 | Failing jobs | System > Jobs |
-| Broken links, missions without a status, incomplete session logs | Library > Health |
+| Broken links, missions without a status, incomplete session logs | Knowledge > Health |
 | What is private and what a backup carries | `node ops/scripts/state-inventory.mjs --ws <workspace>` |
 
 ## Updating
@@ -38,12 +38,15 @@ dodd start --background
 
 - **A mistyped option or command does nothing:** `dodd` says what it doesn't know, prints the help and ends with exit code 2.
   `dodd <command> --help` lists a command's options.
-- **A rollback leaves migrations applied,** unless you add `--revert-migrations`.
+- **A rollback leaves migrations applied,** unless you add `--revert-migrations`. Without it the workspace keeps the newer copy of [Dodd's rules](setup.md#dodds-rules-and-updates).
 - **The dashboard on another port:** `dodd rollback` finds it, refuses while it runs, and names the port. Stop it with `dodd stop --port <n>`.
   One started without Dodd's launcher (plain `next start`) is not found: add `--port <n>` yourself.
 - **Something blocks it (Windows):** a program runs from a folder that must be replaced. The message names it; close it and try again.
+- **A release without a build for your system is not offered.** `dodd update` then says "Up to date". A release lacks the builds for Macs only when it was published without them; its text on GitHub then says so.
 - **Packs need Git.** Without Git, `dodd update` leaves the packs as they are and does not say so.
-- **The plugin:** Claude Code keeps a copy. After an update run `claude plugin update dodd@dodd --scope <scope>` for new skills.
+- **The plugin:** Claude Code reads it from the core's folder when that folder is its marketplace: start a new session after an update. If
+  `claude plugin list` shows no "Read from" line for it, Claude Code uses a copy: run `claude plugin update dodd@dodd --scope <scope>` for new skills,
+  for the scopes `project` and `local` in the project's folder (the same for `dodd-maintainer@dodd`, if you use it).
 - **Open sessions** keep the tools they loaded. Start a new one for new tools.
 - **Another version:** stop the dashboard, then `node <core>/ops/scripts/upgrade.mjs --ws <workspace> --to <version>`.
 - **From a clone to downloaded releases:** the same with `--dist artifact`, in the versions layout only (first `versions.mjs adopt --ws <workspace> --yes`). The clone stays as the previous release, so a rollback works.
@@ -103,7 +106,8 @@ node <core>/ops/scripts/move-content.mjs --ws <workspace> --move "missions/a/ses
 ```
 
 Without `--apply` it only shows the plan. With it, stop the dashboard first; links, tasks and queues are corrected, and
-`--rollback <state>/content-moves/<time>/manifest.json` undoes it. Reports in `ops-runs/` are never rewritten. The undo
+`--rollback <state>/content-moves/<time>/manifest.json` undoes it. A file it would
+have to rewrite that isn't UTF-8 is named, and nothing moves until it is. Reports in `ops-runs/` are never rewritten. The undo
 also needs a stopped dashboard. A file that you changed since the move is kept beside the one that comes back, as
 `<name>.changed-since-move-<time>` (a very long name is cut). For a move made by an older version, every file that it
 rewrote is kept once. If the folder has moved on since, undo that later move first.
@@ -156,23 +160,47 @@ node ops/scripts/commit-content.mjs --machine --push --dry-run                  
 
 - It commits only the paths you name, or with `--machine` all of `content/` and `profiles/`. What another session staged stays staged.
   `--machine` leaves files changed in the last 10 minutes (`--quiet-minutes`), and new ones in `_parts/`, `_tools/` or named `*.tmp`.
-- It scans for keys first and commits nothing if it finds one. It does not look for mail addresses or names: check before you publish a workspace.
+- It scans for keys first and commits nothing if it finds one. `--machine` leaves out only the file with the key, or a link to another place, and
+  commits the rest. It then still ends with an error that names the file, and pushes nothing until that is repaired.
+  A link in place of `content` or `profiles` itself, or hundreds of links, still stop the whole run.
+- It does not look for mail addresses or names: check before you publish a workspace.
 - It pushes only with `--push`, only its own commits that pass the same scan, and never with force. If the remote moved, it rebases once, and only
   in a clean folder. Else it says what blocks it.
 - `.dodd/commit-content.jsonl` lists what it committed and pushed.
+- When it stops a `--push` on purpose, [Overview](dashboard/overview.md) says why until the next good push, also one by hand from this folder, or until
+  the job runs with its push switched off. "Let Dodd push" there means the job, or `commit-content.mjs --machine --push`: `git push` by hand skips the
+  scan for keys.
+- When a `--push` fails, Overview says so in the same place: at once if the sign-in or the right to write is missing; if there is no network, or for
+  another reason, once pushes have failed for 3 hours or more with no good one between. A single failure of that kind is only in the output, or in
+  the log of the job. Neither place shows what Git said, as that can hold an address with a login.
+- When the sign-in is missing or refused, Dodd can push again once `git push --dry-run origin main` in the workspace folder works without asking:
+  - "Authentication failed" at the first try: run it once more. Git has dropped the old sign-in and asks for a new one now.
+  - It fails and never asks: renew the sign-in where it is kept, with `gh auth login` for the GitHub CLI, or in the address of the remote.
+  - It asks for a password every time: Git doesn't keep it. Set up a credential helper (`git help credentials`).
+  - An address with SSH: the remote has to know your key. If the key has a passphrase, load it with `ssh-add` where Dodd runs.
 
 ## Troubleshooting
 
 ### "Could not locate the bindings file" (better-sqlite3)
 
 System > Jobs is empty and the scheduler does not start. Run `node ops/scripts/ensure-native.mjs` in the core. It needs network access. `pnpm rebuild` does
-not help when install scripts are ignored.
+not help: only this script fetches the file, and only one whose SHA-256 is in `ops/scripts/lib/native-sums.mjs` (Node 24 to 26).
 
 ### The dashboard will not start: port 38472 in use
 
 - `dodd status` shows what runs for this workspace, `dodd logs` what a background start printed.
 - Another Dodd: `dodd stop`, or use another port with `dodd start --port <n>`.
+- Dodd's main process was killed: the dashboard ends by itself within a few seconds, then `dodd start` works. If it stays, `dodd stop` ends it on macOS
+  and Linux after a normal start. On Windows, after a start with `DODD_SUPERVISOR=0`, or when `dodd stop` refuses, end the process that holds the port
+  (`netstat -ano | findstr 38472` on Windows, `lsof -i :38472` elsewhere).
 - Another program: find it with `netstat -ano | findstr 38472` on Windows, `lsof -i :38472` elsewhere.
+- A Dodd MCP server: Dodd's own services want the same port. `DODD_DASHBOARD_PORT` moves the dashboard, `DODD_MCP_PORT` the MCP server, `DODD_MCP_BRIDGE_PORT` the bridge. The message names the two.
+
+### Dodd says that another process holds a lock
+
+A lock whose process has certainly ended is taken over by itself. Where that isn't certain, it stays, and the message names the file, the process where it is known,
+and when it is safe to delete it: when that process isn't Dodd, and no Dodd runs on another computer or in another container that shares the folder.
+Leave everything else in `.dodd/updates/` where it is: it holds the way back.
 
 ### A `dodd` command says `unreadable-workspace-config`
 
@@ -259,9 +287,10 @@ needs it as a library. At most two packages build at once; `TURBO_CONCURRENCY=6`
 GitHub's own runners are free for public repositories. A private fork has a monthly allowance, and a macOS minute counts about ten times.
 
 - `.github/path-map.json` maps paths to test groups. A changed path that no rule names runs everything. Only documentation runs almost nothing.
-- **A pull request runs only the tests nearest to its change:** for each changed file about four minutes of browser specs, side by side, and a minute of self-tests. A changed or new test runs, and so do
-  the quick self-tests that read the source itself. The log of the job `changes` names each chosen test with its reason; `node ops/scripts/ci-select.mjs --files <a>,<b>` shows it here.
-- **A doubt runs every test:** a code file that no test is known to use, a self-test that nobody starts, a file of the root, the workflows, the choice itself (`ops/scripts/lib/ci-tests.mjs`).
+  `.env.example`, `CLAUDE.core.md` and `Codex.core.md` run only the group `scripts`.
+- **A pull request runs only the tests nearest to its change:** for each changed file about four minutes of browser specs, side by side, and a minute of self-tests, and up to a minute more of quick self-tests that import a user of the file themselves. A changed or new test runs, and so do
+  the quick self-tests that read the source itself. The log of the job `leak-scan` names each chosen test with its reason; `node ops/scripts/ci-select.mjs --files <a>,<b>` shows it here.
+- **A doubt runs every test:** a code file that no test is known to use, a self-test that nobody starts, a file of the root that is no text (`.env.example` counts as one), the workflows, the choice itself (`ops/scripts/lib/ci-tests.mjs`).
 - **The merge queue always runs every test, so a green pull request is not a full run.** Replayed on 353 failed runs with 236 real failures: 125 ran everything. Of the 111 with a choice, 34 left out at least
   one real failure, and 12 (11%) would have been green on the pull request. The merge queue catches all of them.
 - A new push to a pull request cancels its older run.

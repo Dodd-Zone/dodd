@@ -14,8 +14,8 @@ import os from 'node:os';
 
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // After a path: a separator (the rest of the path), or anything that cannot be part
-// of a file name, so <org>\dodd does not eat <org>\dodd-core.
-const END = '(?=[\\\\/]|[^\\w.~-]|$)';
+// of a file name, so <org>\dodd does not eat <org>\dodd-core. A full stop that ends a sentence, or three dots, is no part of one.
+const END = '(?=[\\\\/]|[^\\w.~-]|\\.+(?![\\w.~-])|$)';
 const GENERIC = /^(<[^>]+>|you|user|username|runner|me|name|public|default|[a-z]|name~\d)$/i;
 
 /** A regex source matching `p` in every spelling a tool may print it. */

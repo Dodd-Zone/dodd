@@ -16,8 +16,8 @@ import "server-only";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn } from "@dodd/core-lib/child-process";
 import { isMachinePath, readMachineRegistry, writeMachineRegistry } from "@dodd/core-lib/project-identity";
 import { loadWorkspaceConfig } from "@dodd/jobs";
 import type { SessionRef } from "@dodd/tasks";
@@ -73,7 +73,7 @@ function sessionHome(agent: SessionAgentId, workspaceScoped: boolean): string {
 }
 
 function providerEnvironment(agent: SessionAgentId, home: string, workspaceScoped: boolean): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...withoutMcpBridgeCredentials(process.env) };
+  const env: NodeJS.ProcessEnv = { ...process.env };
   if (workspaceScoped) {
     for (const key of [...Object.values(HOME_VARIABLE), "ANTIGRAVITY_HOME"]) delete env[key];
   }
@@ -371,7 +371,7 @@ function runReader(script: string, args: string[], timeoutMs: number, env: NodeJ
     let child: ChildProcessWithoutNullStreams;
     try {
       if (!fs.existsSync(script)) throw new Error(`session reader not found at ${script}`);
-      child = spawn(process.execPath, [script, ...args], { windowsHide: true, env });
+      child = spawn(process.execPath, [script, ...args], { program: "session-reader", windowsHide: true, env });
     } catch (err) {
       gone?.();
       return reject(err);
@@ -655,10 +655,12 @@ export function sessionToolOf(id: string): "claude" | "codex" | null {
 }
 
 /** Whether the session's folder is there is not a property of its transcript: it is looked at on every request. */
-async function withFolder(data: ScriptResult, transcripts: string[]): Promise<ScriptResult> {
+async function withFolder(data: ScriptResult, transcripts: string[], agent: SessionAgentId): Promise<ScriptResult> {
   const d = data as { cwd?: unknown; cwdExists?: unknown } | null;
   // Without a folder of its own a reader names the transcript's, which is not one to resume in.
   if (!d || typeof d.cwd !== "string" || typeof d.cwdExists !== "boolean" || transcripts.some((f) => path.dirname(f) === d.cwd)) return data;
+  // A message or a call can name a folder on another computer. The reader does not look that up, and its answer stays.
+  if (agent === "antigravity" && /^[\\/]{2}/.test(d.cwd)) return data;
   return { ...d, cwdExists: (await folderThere(d.cwd)) ?? d.cwdExists };
 }
 
@@ -695,7 +697,7 @@ export async function sessionDetail(sessionId: string, args: string[], agent: Se
   }
   const key = JSON.stringify([agent, workspaceScoped, home, sessionId]);
   const hit = stamp ? detailCache.get(key) : undefined;
-  if (hit && hit.stamp === stamp) return withFolder(hit.data, transcripts);
+  if (hit && hit.stamp === stamp) return withFolder(hit.data, transcripts, agent);
   // A slow one is read on beside the answer, so what it finds is kept in there.
   const data = await unlessSlow(JSON.stringify(["detail", key, args]), async () => {
     let read = await runSessionsScript(args, SCRIPT_TIMEOUT_MS, agent, home, workspaceScoped);
@@ -707,7 +709,7 @@ export async function sessionDetail(sessionId: string, args: string[], agent: Se
     }
     return read;
   });
-  return withFolder(data, transcripts);
+  return withFolder(data, transcripts, agent);
 }
 
 /** Harnesses with a home on this machine whose transcripts cannot be listed. Such a home counts as no files, which would read as an empty week. */

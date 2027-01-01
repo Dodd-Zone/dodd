@@ -1,0 +1,148 @@
+name: macos-flow
+
+# A user's whole way through Dodd on a clean Mac (ops/scripts/install-flow.mjs; docs/shipping.md, "macOS CI"): install,
+# doctor, start, the dashboard in Chromium and in Safari's engine, MCP, agent programs, jobs, packs, update, rollback, removal.
+#
+# By hand (gh workflow run macos-flow.yml --ref <branch> -f what=both), every Monday, and for a pull request that changes
+# this file or the script. Never for other pull requests: only five Macs run at the same time for all repositories.
+# `released` tests what users get today; `commit` builds this commit first and tests that.
+# No secrets, and no permission but to read. It is no required check.
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to test
+        type: choice
+        options: [both, released, commit]
+        default: both
+  schedule:
+    - cron: '43 4 * * 1'
+  pull_request:
+    paths:
+      - .github/workflows/macos-flow.yml
+      - ops/scripts/install-flow.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-flow-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  released:
+    name: released (Node ${{ matrix.node }})
+    if: ${{ inputs.what != 'commit' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps: &flow
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: The built release of this commit
+        if: ${{ github.job == 'commit' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-flow-build
+          path: ${{ runner.temp }}/dist
+      - name: Chromium and Safari's engine
+        run: |
+          version="$(node -p "require('./apps/control-plane/package.json').devDependencies['playwright-core']")"
+          mkdir "$RUNNER_TEMP/playwright" && cd "$RUNNER_TEMP/playwright"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund "playwright-core@$version"
+          npx playwright-core install chromium webkit
+      - name: The whole way
+        env:
+          FLOW_PLAYWRIGHT: ${{ runner.temp }}/playwright
+          FLOW_GITHUB_TOKEN: ${{ github.token }}
+          FROM: ${{ github.job == 'commit' && format('{0}/dist', runner.temp) || '' }}
+        run: node ops/scripts/install-flow.mjs --out "$RUNNER_TEMP/flow" ${FROM:+--from "$FROM"}
+      - name: Logs and pictures
+        if: ${{ always() }} # also after the time limit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-flow-${{ github.job }}-node${{ matrix.node }}
+          path: |
+            ${{ runner.temp }}/flow/results.json
+            ${{ runner.temp }}/flow/logs
+            ${{ runner.temp }}/flow/pictures
+          if-no-files-found: ignore
+          retention-days: 5
+          overwrite: true
+
+  build:
+    if: ${{ inputs.what != 'released' }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # Node.js 24, as release-artifacts.yml builds it.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Build this commit as a release would be built
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          git tag -f "$tag" HEAD
+          node ops/scripts/build-artifact.mjs --tag "$tag" --out "$RUNNER_TEMP/dist" --skip-typecheck
+          cd "$RUNNER_TEMP/dist" && mv ./*.tar.gz.sha256 SHA256SUMS && ls -l
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-flow-build
+          path: ${{ runner.temp }}/dist
+          if-no-files-found: error
+          retention-days: 5
+          overwrite: true
+          compression-level: 0
+
+  commit:
+    name: commit (Node ${{ matrix.node }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [26]
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps: *flow
+
+  # An Intel Mac. An npm tool or a release that has nothing for it yet must say so in words and leave nothing behind; else Dodd must install, start and stop.
+  intel:
+    if: ${{ inputs.what != 'commit' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: setup works, or refuses in words
+        run: |
+          code=0
+          npx --yes @dodd-zone/dodd@latest setup --yes --packs none --no-start > said.txt 2>&1 || code=$?
+          cat said.txt
+          if [ "$code" -ne 0 ]; then
+            grep -q "no Dodd release for\|has no dodd-core-.*-darwin-x64" said.txt
+            test ! -e "$HOME/dodd/dodd-core"
+            echo "::warning::setup refused this Intel Mac: the npm tool or the latest release has nothing for it"
+            exit 0
+          fi
+          cd "$HOME/dodd/dodd"
+          /bin/bash ./start.sh --background
+          curl -fsS --retry 30 --retry-delay 2 --retry-all-errors -o /dev/null http://localhost:38472/tasks
+          npx --yes @dodd-zone/dodd@latest status
+          npx --yes @dodd-zone/dodd@latest stop

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { HARNESSES, OS, KINDS, readCatalog, validateCatalog, catalogAllows, supportFor } from "./capabilities.mjs";
+import { HARNESSES, OS, KINDS, MAINTAINER_SKILLS, readCatalog, validateCatalog, catalogAllows, supportFor } from "./capabilities.mjs";
 import { withDoddHooks } from "../scripts/codex-sync.mjs";
 import { buildAgyPluginFiles } from "../scripts/lib/agy-plugin.mjs";
 
@@ -54,7 +54,8 @@ try {
   for (const row of catalog.capabilities) {
     for (const host of HARNESSES) for (const os of OS) assert.ok(supportFor(catalog, row.id, host, os));
     const name = row.id.split(":")[1];
-    if (row.kind === "skill") assert.equal(agyFiles.has("skills/" + name + "/SKILL.md"), catalogAllows(catalog, row.id, "antigravity", process.platform));
+    const forMaintainers = row.source.startsWith(MAINTAINER_SKILLS); // this workspace doesn't enable their plugin
+    if (row.kind === "skill") assert.equal(agyFiles.has("skills/" + name + "/SKILL.md"), !forMaintainers && catalogAllows(catalog, row.id, "antigravity", process.platform));
     if (row.kind === "agent") assert.equal(agyFiles.has("agents/" + name + ".md"), catalogAllows(catalog, row.id, "antigravity", process.platform));
   }
 } finally { fs.rmSync(temp, { recursive: true, force: true }); }

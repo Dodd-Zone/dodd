@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { mock } from "node:test";
 import { fileURLToPath } from "node:url";
-import { INDEX_VERSION, sessionIndex, type IndexFile } from "../lib/data/session-index";
+import { INDEX_VERSION, namedSessions, sessionIndex, type IndexFile } from "../lib/data/session-index";
 import { excerptOf, matchQuery, searchTerms } from "../lib/session-search";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "sessions-index.cjs");
@@ -317,6 +317,12 @@ const CASES: [string, () => Promise<void>][] = [
     };
     assert.deepEqual(Object.fromEntries(Object.keys(want).map((typed) => [typed, hits(typed)])), want);
     assert.deepEqual(searchTerms(' " * - '), [], "signs alone ask for nothing");
+    // A session's name is searched by the same rules as a message.
+    const name = textsOf(dir, "words")!.join("\n");
+    const byName = (typed: string) => (searchTerms(typed).length ? namedSessions([["claude:words", name]], matchQuery(searchTerms(typed))).size : 0);
+    // Except for words of two messages, which are one name here.
+    const asName = { ...want, "stop entirely": 1 };
+    assert.deepEqual(Object.fromEntries(Object.keys(asName).map((typed) => [typed, byName(typed)])), asName);
   }],
 
   ["a short piece shows the newest hit, and no secret", async () => {
@@ -349,7 +355,7 @@ const CASES: [string, () => Promise<void>][] = [
     // An index built with another mask is not used, and built again although no session changed.
     assert.equal(
       createHash("sha256").update(["../lib/mask-secrets.mjs", "../../../packages/core-lib/src/mask-secrets.mjs", "../../../packages/core-lib/src/token-shapes.mjs"].map((f) => fs.readFileSync(path.join(path.dirname(SCRIPT), f), "utf8").replaceAll("\r\n", "\n")).join("")).digest("hex").slice(0, 16),
-      "027902d971f04903",
+      "f0acc0596b1d07cf",
       "the mask changed: raise INDEX_VERSION (lib/data/session-index.ts) when it masks anything else than before, then write the new value here",
     );
     const db = new DatabaseSync(path.join(dir, "index.db"));

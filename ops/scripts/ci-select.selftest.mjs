@@ -130,11 +130,21 @@ const text = ci.join('\n');
 check('PRs run Node 26 only; pushes 24 and 26', text.includes("node: ${{ fromJSON(github.event_name == 'pull_request' && '[26]' || '[24, 26]') }}"));
 const workflows = path.join(ROOT, '.github', 'workflows');
 const yaml = yamlLib(ROOT);
+// windows.yml is for information only: on the head of a pull request evidence.mjs would count it, and a group of ci.yml's would cancel that.
+const win = yaml.parse(fs.readFileSync(path.join(workflows, 'windows.yml'), 'utf8'));
+check('windows.yml runs in the merge queue and by hand only', Object.keys(win.on).join() === 'merge_group,workflow_dispatch', Object.keys(win.on));
+check('windows.yml has a concurrency group of its own', win.concurrency.group.startsWith('windows-'), win.concurrency.group);
+check('windows.yml leaves places at the runners for ci.yml', win.jobs.windows.strategy['max-parallel'] <= 2, win.jobs.windows.strategy);
+const winTests = win.jobs.windows.strategy.matrix.include.flatMap((part) => part.tests.split(' ').filter(Boolean));
+check('windows.yml names only self-tests that exist', winTests.length > 0 && winTests.every((t) => fs.existsSync(path.join(ROOT, 'ops', 'scripts', `${t}.selftest.mjs`))), winTests);
+const pins = {}; // an action -> the lines "commit # version" that the workflows have for it
 for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(name))) {
+  for (const [, action, pin] of fs.readFileSync(path.join(workflows, file), 'utf8').matchAll(/^[\s-]*uses:\s*([^\s.@][^\s@]*)(.*)$/gm)) (pins[action] ??= new Set()).add(pin.trim());
   const workflow = yaml.parse(fs.readFileSync(path.join(workflows, file), 'utf8'));
   for (const [name, job] of Object.entries(workflow.jobs)) {
-    const expected = file === 'ci.yml' && name === 'checks' ? '${{ matrix.node }}'
-      : file === 'release-artifacts.yml' && name === 'build' ? '24' : '26';
+    const matrix = { 'ci.yml': ['checks'], 'macos-flow.yml': ['released', 'commit'] }[file]?.includes(name);
+    const expected = matrix ? '${{ matrix.node }}'
+      : ({ 'release-artifacts.yml': ['build', 'mac'], 'macos-flow.yml': ['build'] })[file]?.includes(name) ? '24' : '26';
     const steps = job.steps ?? [];
     // Include shell blocks and command substitutions such as $(node -p ...).
     const firstUse = steps.findIndex((step) => /(?:^|[\s(;|&])(?:node|npm|npx|pnpm)(?=\s|$)/.test(step.run ?? ''));
@@ -149,9 +159,40 @@ for (const file of fs.readdirSync(workflows).filter((name) => /\.ya?ml$/.test(na
     }
   }
 }
+check('every action is pinned to a commit, with its full version beside it',
+  Object.keys(pins).length >= 7 && Object.values(pins).every((set) => [...set].every((pin) => /^@[0-9a-f]{40} # v\d+\.\d+\.\d+$/.test(pin))), Object.fromEntries(Object.entries(pins).map(([k, v]) => [k, [...v]])));
+check('every workflow has the same version of an action', Object.values(pins).every((set) => set.size === 1), Object.fromEntries(Object.entries(pins).map(([k, v]) => [k, [...v]])));
+{
+  const parsed = (file) => yaml.parse(fs.readFileSync(path.join(workflows, file), 'utf8'));
+  const always = (s) => String(s?.if).replace(/\s+/g, ' ');
+  const first = parsed('ci.yml').jobs.changes;
+  const [select, leak] = ['Which self-tests does the change need?', 'Leak scan'].map((n) => first.steps.find((s) => s.name === n));
+  check('ci.yml: the first job shows as "leak-scan" (the council looks for that name), chooses the tests and scans, the scan also after a failed choice',
+    first.name === 'leak-scan' && first.if === undefined && select?.if === undefined && always(leak) === '${{ !cancelled() }}', first);
+  check('ci.yml: outside a pull request the leak scan needs the denylist',
+    leak?.run.trim() === 'if [ "$EVENT_NAME" != "pull_request" ]; then\n  node ops/scripts/leak-scan.mjs --require-denylist\nelse\n  node ops/scripts/leak-scan.mjs\nfi' &&
+    leak.env.EVENT_NAME === '${{ github.event_name }}' && leak.env.LEAK_SCAN_DENYLIST === '${{ secrets.LEAK_SCAN_DENYLIST }}', leak);
+  check('ci.yml: the leak scan reads the commit of the run itself: the checkout names no other one', Object.keys(first.steps[0].with ?? {}).join() === 'fetch-depth', first.steps[0]);
+  const prText = parsed('pr-text.yml');
+  const job = prText.jobs['pr-text'];
+  const entry = job.steps.find((s) => s.name === 'Changelog entry');
+  check('pr-text.yml: runs again when the text or the target of a pull request changes',
+    ['opened', 'edited', 'reopened', 'synchronize'].every((e) => prText.on.pull_request.types.includes(e)) && job.if === undefined && job.name === undefined, prText.on);
+  check('pr-text.yml: asks for the changelog entry in every pull request but the release one, also after a failed scan, with the whole history',
+    always(entry) === "${{ !cancelled() && github.event.pull_request.base.ref != 'main' }}" && entry.run === 'node ops/scripts/changelog-check.mjs --base "$BASE"' &&
+    entry.env.BASE === 'origin/${{ github.event.pull_request.base.ref }}' && /'skip-changelog'\)/.test(entry.env.SKIP) && job.steps[0].with?.['fetch-depth'] === 0, entry);
+  const textScan = job.steps.find((s) => s.name === 'Leak scan of the PR title and body');
+  check('pr-text.yml: only a fork and Dependabot, which get no secrets, are scanned without the denylist',
+    textScan?.run.includes('if [ "$HEAD_REPO" = "$REPO" ] && [ "$ACTOR" != "dependabot[bot]" ]; then\n  node ops/scripts/leak-scan.mjs --require-denylist --text') &&
+    textScan.env.ACTOR === '${{ github.actor }}' && textScan.env.REPO === '${{ github.repository }}' && textScan.env.HEAD_REPO === '${{ github.event.pull_request.head.repo.full_name }}', textScan);
+  check('pr-text.yml: nothing leaves the check out or makes a red step green',
+    Object.keys(prText.on).join() === 'pull_request' && Object.keys(prText.on.pull_request).join() === 'types' &&
+    [job, ...job.steps].every((x) => x['continue-on-error'] === undefined) && entry.env.SKIP === "${{ contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}", prText);
+  check('no other workflow job runs the changelog check', !text.includes('changelog-check.mjs'));
+}
 check('pushes to train branches run CI', text.includes("branches: [main, stage, 'train/**']"));
 check('the changes job may read Actions runs (train reuse) and fetches the landing\'s parents',
-  /\n  changes:\n    runs-on: [^\n]+\n    permissions:\n      contents: read\n      actions: read\n/.test(text) && text.includes("fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}"));
+  /\n  changes:\n    name: leak-scan\n    runs-on: [^\n]+\n    permissions:\n      contents: read\n      actions: read\n/.test(text) && text.includes("fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}"));
 check('a PR is classified by its base\'s ci-select.mjs; a base without it selects every group',
   text.includes('elif git cat-file -e "$BASE:ops/scripts/ci-select.mjs" 2>/dev/null; then') &&
   text.includes('git worktree add -q --detach "$RUNNER_TEMP/ci-base" "$BASE"') &&

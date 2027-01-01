@@ -65,7 +65,7 @@ They are in the plugin, `plugins/dodd/hooks/hooks.json`. A hook never breaks a s
 
 | When | What happens |
 | --- | --- |
-| Session start | The `always` lessons, the session's id for its log (once there is a lesson), what waits for your approval, and that Dodd is off when it is |
+| Session start | The `always` lessons, the session's id for its log (once there is a lesson), what waits for your approval, and that the dashboard is off when it is |
 | Your message | Matching lessons; the [model advisor](#the-model-advisor) |
 | Before a tool call | Matching lessons, guards, the [approval guard](#the-guard) and the [git guard](#the-git-guard) |
 | End of a turn | In the workspace, after 20 tool calls without a log it offers to write one, and again after 40 more, at most three times; the Worktrees pack's checks |
@@ -75,7 +75,7 @@ Codex cannot ask, so there a guard that asks stops the call ([codex.md](codex.md
 
 | Variable | Effect |
 | --- | --- |
-| `DODD_LESSONS=0` | No lessons, no reminder at the end, no facts, no checkpoint, no presence, no notices, no word that Dodd is off |
+| `DODD_LESSONS=0` | No lessons, no reminder at the end, no facts, no checkpoint, no presence, no notices, no word that the dashboard is off |
 | `DODD_LESSONS_TOOL=0` | No lessons before tool calls, also none of your own guards among them; no presence or notices there |
 | `DODD_LESSONS_STOP=0` | No reminder at the end, no facts, no checkpoint |
 | `DODD_LESSONS_SELFCHECK=1` | The agent checks its claims once at the end |
@@ -89,7 +89,8 @@ Set them in the `env` of Claude Code's settings. The command line of an agent ca
 ### Where the hooks run
 
 Claude Code keeps a copy of the plugin. That copy starts the code of the core named in the same profile's marketplace list, so a core update changes the
-rules at once. New hooks and skills need `claude plugin update dodd@dodd`.
+rules at once. New hooks and skills need `claude plugin update dodd@dodd`, or only a new session when the marketplace `dodd` is that core's own folder:
+Claude Code reads the plugin there.
 
 They run in the workspace, and in every other project after an [attach](attach.md), or with this in `~/.claude/settings.json`:
 
@@ -144,7 +145,7 @@ In Codex and Antigravity the question would not reach you, so the file stays blo
 
 - **It stopped something harmless?** Put text that only mentions a protected name into a file (`git commit -F`, `--body-file`), and edit sources with the
   editor.
-- **A very long command** (over 4000 characters) is checked for 5.5 seconds at most. Without an answer by then it is stopped: save its text in a file
+- **A very long command** (over 4000 characters, with five or more changes of the folder, or with very many names) is checked for 5.5 seconds at most. Without an answer by then it is stopped: save its text in a file
   first. (`DODD_GUARD_CLOCK_MS` makes this shorter, for the self-tests.)
 - **To test on a copy,** use a workspace under the temporary folder or a worktree, with plain full paths.
 - **The whole `.dodd` folder** may not be deleted, moved or overwritten, also not from above it or with `git clean -fdx`.
@@ -159,13 +160,14 @@ suggestions per session; "keep this model" ends them. The models are in `package
 
 ### Session facts
 
-At the end of a turn the hooks write down what the session did, without a model: tools, skills, errors by their first line, retries, compactions, lessons shown.
+At the end of a turn the hooks write down what the session did, without a model: tools, skills, errors by the last line that looks like one ([more](configuration.md#answers-that-are-no-failure)), retries, compactions, lessons shown.
 One line at a time in `.dodd/sessions/<session>/facts.jsonl`, with keys and paths removed. A failure that repeats in three sessions becomes a lesson candidate.
 
 ### The pre-compaction checkpoint
 
 Before Claude Code compacts a long session, the hook asks it to keep decisions, files, branches, open items and your last instruction. Afterwards it saves the
 summary in `.dodd/sessions/<session>/checkpoint.md`, without keys and addresses, and the session gets a line that names it. The session log uses it later.
+Its `task` is the one the session works on by its presence, else the task that lists the session (of several the one with the highest number). Without either it is a task number from the tool calls, and only when they name just one task that exists; it then stays until something links the session. A task that was linked before stays too, also when the link is gone.
 
 ## Session logs
 
@@ -187,15 +189,18 @@ facts. It never writes a lesson. In [Review](dashboard/review.md) you:
 
 | Action | Effect |
 | --- | --- |
-| **Accept** | Writes the lesson, with your edits, and approves it |
+| **Accept** | Writes the lesson, with your edits, and approves it. Before the first [**Approve current set**](#approving-lesson-changes) on a computer it only writes it |
 | **Merge into** | Adds it as a source to an existing lesson |
 | **Reject** | It is not offered again |
 | **Accept** or **Merge** on a held back one | Admits it over the weekly limit, then does that. It has no **Reject** |
 
 - **At most 5 new ones per 7 days.** The others wait under **Held back**: reopened and revised ones come first, then the ones seen in most sessions. What stays
-  undecided for long expires, and comes back only with new evidence.
+  undecided for long expires, and comes back only with new evidence. A waiting one without an expiry date, for
+  example from a hand-edited queue, never expires; Review and `lessons.mjs queue` say so. `modules.dodd-improve.config.maxNewPerWeek` changes the number.
+- **Ideas for Dodd have the same limit,** with a number of their own: `maxNewProposalsPerWeek`, also 5 ([shipping.md](shipping.md#ideas-from-sessions)). Review has no list of the held back ones.
 - **The same title and category from another session** adds evidence instead of a second item. After a rejection it stays rejected; after an acceptance it counts as a
   recurrence.
+- **Two with one title in the same log** are two items. When the log is edited, the changed text replaces an item with its title, as a rule the one it is most like; an edited version of a rejected one is offered again.
 - **A memory** that you accept leaves `MEMORY.md`, which every session loads; a pointer stays in its file.
 - `dodd:improve` can leave a suggestion with a better draft. It decides nothing.
 
@@ -224,7 +229,7 @@ approval is per computer, in `.dodd/lessons/activations.json`.
 
 - **There is no command to approve.** `lessons.mjs approve` only opens Review.
 - **First time on a computer,** or when the record is lost or damaged: no lesson is shown, guards included, until you press **Approve current set**. In a Git
-  workspace that approves the committed versions.
+  workspace with a commit that approves the committed versions, and a lesson that isn't committed then needs its own **Approve** in Review. Without a commit it approves the files as they are.
 - A lesson file over 64 KB cannot be approved.
 
 ## Escalation
@@ -237,7 +242,7 @@ A lesson that is shown and still doesn't help moves up: prompt words, a tool tri
 The job `maintenance-review` (1st of the month, free, only reads) lists what is broken or stale: triggers that never fire, near-duplicates, ideas whose task is done,
 sources that are gone, old backups. The report is in `content/ops-runs/maintenance-review/`. `dodd:maintain` goes through it with you and changes only what you agree
 to. `modules.dodd-improve.config.reviewDays` (60) is how far it looks back, `staleMarkers` your own words for "outdated". Broken lessons and logs also stand on
-Library > Health at any time.
+Knowledge > Health at any time.
 
 ## The CLI
 

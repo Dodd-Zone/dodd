@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { WITHHELD } from "@dodd/core-lib/child-process";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { readMachineRegistry } from "@dodd/core-lib/project-identity";
 import { projectFolder, readProjectFile, ProjectFileError } from "./project-files.ts";
@@ -84,11 +85,13 @@ export function providerFor(workspaceRoot: string, project: string, kind: HttpPr
   return p && p.kind === kind && p.projects.includes(project) ? p : null;
 }
 
-function headersOf(provider: HttpProvider): Record<string, string> | null {
+/** The headers, or why there are none. A variable that this Dodd kept back at its start, because no feed named it yet, comes with the next start. */
+function headersOf(provider: HttpProvider): Record<string, string> | string {
   const out: Record<string, string> = {};
+  const keptBack = (process.env[WITHHELD] ?? "").toUpperCase().split(",");
   for (const [h, env] of Object.entries(provider.headers)) {
     const value = process.env[env];
-    if (!value) return null;
+    if (!value) return keptBack.includes(env.toUpperCase()) ? "restart-dodd-for-credential" : "credential-missing";
     out[h] = value;
   }
   return out;
@@ -178,7 +181,7 @@ export async function refreshFeed(workspaceRoot: string, project: string, name: 
     return { state: "error", reason };
   };
   const headers = headersOf(provider);
-  if (!headers) return fail("credential-missing");
+  if (typeof headers === "string") return fail(headers);
   let res: Response;
   try {
     res = await (options.fetch ?? fetch)(provider.url.href, { method: "GET", redirect: "manual", headers: { accept: "application/json", ...headers }, signal: AbortSignal.timeout(provider.timeoutMs) });
@@ -200,7 +203,7 @@ export async function sendTrigger(provider: HttpProvider, body: { project: strin
   const text = JSON.stringify(body);
   if (Buffer.byteLength(text) > TRIGGER_MAX_BYTES) return { ok: false, status: null, reason: "too-large" };
   const headers = headersOf(provider);
-  if (!headers) return { ok: false, status: null, reason: "credential-missing" };
+  if (typeof headers === "string") return { ok: false, status: null, reason: headers };
   try {
     const res = await (options.fetch ?? fetch)(provider.url.href, { method: "POST", redirect: "manual", body: text, headers: { "content-type": "application/json", ...headers }, signal: AbortSignal.timeout(provider.timeoutMs) });
     try { await res.body?.cancel(); } catch { /* the answer's body is never read */ }

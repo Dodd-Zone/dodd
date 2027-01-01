@@ -6,3 +6,6 @@ packages:
   - "apps/*"
   - "services/*"
   - "packages/*"
+# No package runs an install script here, whatever the user's own pnpm settings say: better-sqlite3's would fetch
+# its program file unchecked (ops/scripts/ensure-native.mjs). With "onlyBuiltDependencies": [] in package.json.
+dangerouslyAllowAllBuilds: false

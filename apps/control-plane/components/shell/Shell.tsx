@@ -25,8 +25,8 @@ import type { ShellSignals } from "@/lib/data/server";
 import { installPageErrors } from "@/lib/page-errors";
 import { PhoneTabs } from "@/components/shell/PhoneTabs";
 import { RailNav, type RailOwner } from "@/components/shell/RailNav";
-import { DestinationTabs, TopBar, TopBarProvider, fallbackTitle } from "@/components/shell/TopBar";
-import { activeDestinationId, activePageId, destinationForKey, type NavDestination, type NavPage } from "@/lib/nav";
+import { DestinationTabs, TopBar, TopBarProvider } from "@/components/shell/TopBar";
+import { activeDestinationId, activePageId, destinationForKey, pageName, type NavDestination, type NavPage } from "@/lib/nav";
 import { useRememberMoves } from "@/components/shell/arrival";
 import { leave } from "@/components/shell/leave-guard";
 import { NAVIGATING_EVENT, navigating } from "@/components/shell/navigating";
@@ -230,7 +230,7 @@ function ShellInner({
 
       <div className="canvas">
         {/* ============== TOP BAR + DESTINATION TABS ============== */}
-        <TopBar title={fallbackTitle(nav, here)} onSearch={openPalette} onCapture={() => openCapture()} />
+        <TopBar title={pageName(nav, here)} onSearch={openPalette} onCapture={() => openCapture()} />
         <DestinationTabs nav={nav} address={here} badges={badges} atLeast={signals.reviewPartial ? "waiting" : undefined} awaiting={arrived ? [] : ["waiting", "inbox", "inbound"]} />
         {/* ============== PAGES ============== */}
         <main id="main-content" className="page-container" tabIndex={-1}><PageContent>{children}</PageContent></main>

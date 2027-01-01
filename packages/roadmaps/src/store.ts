@@ -412,6 +412,13 @@ function taskResolver(tasks: readonly Task[]): TaskResolver {
   return (ref) => (ref ? byRef.get(ref.trim().toUpperCase()) ?? undefined : undefined);
 }
 
+/** The ids of the tasks that carry this key, when they are more than one: the resolver above then finds neither. */
+export function tasksSharingKey(tasks: readonly Task[], ref: string): string[] {
+  const key = ref.trim().toUpperCase();
+  const ids = [...new Set(tasks.filter((t) => t.key?.toUpperCase() === key).map((t) => t.id))].sort();
+  return ids.length > 1 ? ids : [];
+}
+
 /** A step's status before readiness: as its linked task ended (done or dropped) when that task is closed, else
  *  as written. A step done with proof stays done when its task is dropped: the proof is the step's own. */
 function baseStatus(it: RoadmapStreamItem, resolveTask: TaskResolver): RoadmapItemStatus {
@@ -1479,7 +1486,7 @@ export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHeal
   if (!slugs.length) return [];
 
   const allTasks = openTaskStore({ contentDir, stateDir }).list();
-  const taskIds = new Set(allTasks.map((t) => t.id));
+  const taskOf = taskResolver(allTasks);
   const openDecisions = listDecisions(stateDir, { open: true });
   const presenceRows = listPresence(stateDir, { includeIdle: false, memory: folderMemory }) as PresenceRow[];
   const prCache = readPrStates(stateDir);
@@ -1523,13 +1530,16 @@ export function auditRoadmaps(contentDir: string, stateDir: string): RoadmapHeal
       }
       for (const p of s.phases) {
         for (const it of p.items) {
-          if (it.task && !taskIds.has(it.task)) {
+          if (it.task && !taskOf(it.task)) {
+            const sharing = tasksSharingKey(allTasks, it.task);
             problems.push({
               slug,
               kind: "missing-task",
               streamId: s.id,
               taskId: it.task,
-              message: `Step "${it.title}" references missing task ${it.task}`,
+              message: sharing.length
+                ? `Step "${it.title}" names the task ${it.task}, and ${sharing.length} tasks have that key (${sharing.join(", ")}): write the id of the one you mean`
+                : `Step "${it.title}" references missing task ${it.task}`,
             });
           }
         }

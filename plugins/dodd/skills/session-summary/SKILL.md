@@ -3,7 +3,7 @@ name: session-summary
 description: |
   Log the current session in one file, `summary.md`, under its mission (a short friction list included), then commit it; the full log (learnings and interaction log) only when asked. Use when the user says "summarize this session", "save session", "log this", "what did we do", "wrap up", or at the end of a substantial Dodd session.
 metadata:
-  version: "3.0.0"
+  version: "3.1.0"
   domain: dodd
   tags: [session, summary, logging, dodd, learning-loop]
 ---
@@ -28,7 +28,18 @@ If `<workspace>/.dodd/sessions/<session_id>/checkpoint.md` exists, the session w
 
 Prefer the Dodd MCP tool **`session_log_write`** (`kind: "summary"`): it finds the folder from the session's existing folder, its task's linked mission, or its parent session (else the general mission), and works from any working folder (a worktree, Codex, Antigravity). Pass `task` when the session worked on one, `home` to name the mission yourself (refused when the session already has a folder in another mission), and `slug` (2-4 words) for a new folder.
 
-Without the tool, write it yourself:
+**When the tool is missing or doesn't answer,** save the text to a file outside `content/` and run the command. It uses the same rules and needs neither the dashboard nor the MCP server:
+
+```
+dodd log write --file <summary.md> [--task <id or key>] --ws <workspace>
+```
+
+- Without `dodd` on the PATH: `node <core>/ops/scripts/dodd.mjs log write …` (`<core>`: step 5).
+- `--home` and `--slug` are as above. `--session <id>` names the session when the environment has no id (Antigravity).
+- Exit 0: the log is written, and the answer names its `path` and `version`. Any other exit: nothing was saved, and the message says why. Don't write around a refusal by hand.
+- **A log that is there already** is replaced only with the version you have read. The refusal names the file and its `version`: read the file, carry over what is still needed, and run it again with `--if-version <version>`. When you save again yourself, pass the `version` of your last save.
+
+Only when the command can't run either, write the file yourself:
 
 | Case | Folder |
 |---|---|
@@ -38,6 +49,8 @@ Without the tool, write it yourself:
 Reuse the folder that already records this session (`session_id` in its `summary.md` or `handoff.md`). If none fits and the work warrants a new mission, propose it rather than creating it. There is no top-level `content/sessions/`.
 
 ## 4. Write `summary.md`
+
+First: did a mistake that one of the shown lessons already names happen again? Then add a friction signal with `recurrence-of:` and that lesson's id (its folder name).
 
 ````markdown
 ---
@@ -90,7 +103,7 @@ Rules:
 
 ## 5. Check it
 
-`node <core>/ops/scripts/lessons.mjs logs --file <path to summary.md>` must print `ok: valid schema v3 log` (`session_log_write` runs the same check). `<core>` is the Dodd core checkout: the `DODD_CORE` environment variable, else `dodd-core` beside the workspace folder.
+`node <core>/ops/scripts/lessons.mjs logs --file <path to summary.md>` must print `ok: valid schema v3 log` (`session_log_write` and `dodd log write` run the same check). `<core>` is the Dodd core checkout: the `DODD_CORE` environment variable, else `dodd-core` beside the workspace folder.
 
 ## 6. Open items
 

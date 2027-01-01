@@ -49,6 +49,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ghEnvFor } from '../../packages/core-lib/src/gh-accounts.mjs';
+import { ghStart } from '../../packages/core-lib/src/program-paths.mjs';
 import { MAP_FILE, contentsText, duplicateKey, foldedT1, groupsFor, isSelfProtected, loadPathMap, mapFromContents, tierFor } from './lib/path-map.mjs';
 import { FIXTURE_DATA, RULE_FILE, SMALL_CHANGE, TEST_NAME, notSmall, parseReviewRule } from './lib/review-gate.mjs';
 
@@ -428,7 +429,9 @@ const FILE_JQ = '.[] | {filename, status, previous_filename, changes} | tojson';
 function ghJson(args, what) {
   const env = ghEnvFor(args, process.env);
   const fake = env.DODD_GH_BIN;
-  const r = spawnSync(fake ? process.execPath : 'gh', fake ? [fake, ...args] : args, { encoding: 'utf8', env, timeout: 120000, maxBuffer: 1 << 28, windowsHide: true });
+  const options = { encoding: 'utf8', env, timeout: 120000, maxBuffer: 1 << 28, windowsHide: true };
+  const gh = ghStart(env);
+  const r = fake ? spawnSync(process.execPath, [fake, ...args], options) : spawnSync(gh.command, args, { ...options, cwd: gh.cwd });
   if (r.error) throw new TierError(`gh ${what} failed: ${r.error.message}`);
   if (r.status !== 0) throw new TierError(`gh ${what} failed: ${(r.stderr || 'no output').trim().split('\n')[0]}`);
   return r.stdout;

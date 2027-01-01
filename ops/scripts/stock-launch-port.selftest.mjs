@@ -3,6 +3,7 @@
 // Fixtures replace preparation/Next and suppress desktop/browser brokers only.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -133,7 +134,8 @@ try {
     import {collectHealth} from ${JSON.stringify(pathToFileURL(path.join(CORE, 'packages/core-lib/src/service-health.mjs')).href)};
     const args=process.argv.slice(2),port=Number(args[args.indexOf('-p')+1]); if(!port||port!==Number(process.env.PORT)||[38472,38473,38474,38475].includes(port)) throw new Error('unsafe or mismatched port');
     fs.mkdirSync(path.join(process.env.DODD_HOME,'.dodd'),{recursive:true}); fs.writeFileSync(path.join(process.env.DODD_HOME,'.dodd/fixture-next.json'),JSON.stringify({pid:process.pid,args,port,envPort:process.env.PORT,dist:process.env.DODD_DIST_DIR}));
-    const server=http.createServer(async (req,res)=>{res.setHeader('content-type','application/json');
+    const server=http.createServer(async (req,res)=>{if(req.url==='/update-check')return res.end('<p data-update-check="ok">'); // what an update asks for
+      res.setHeader('content-type','application/json');
       const full=req.url==='/api/health'?await collectHealth({workspace:process.env.DODD_HOME,dashboardDir:process.env.DODD_HOME,version:'0.50.1',embedded:null,mcpPort:Number(process.env.DODD_MCP_PORT),mcpEnabled:process.env.DODD_MCP_HTTP!=='0'}):null;
       res.end(JSON.stringify(full??{schema:'dodd.health/1',roles:{web:{pid:process.pid}},path:path.join(process.env.DODD_HOME,'dodd.config.yaml')}));}); server.listen(port,'127.0.0.1'); process.on('SIGTERM',()=>server.close(()=>process.exit(0)));`);
   // Keep real broker argv/port selection, but execute hidden and record browser
@@ -141,7 +143,7 @@ try {
   write(preload, `import fs from 'node:fs'; import path from 'node:path'; import cp from 'node:child_process'; import {syncBuiltinESMExports} from 'node:module';
     const record=(value)=>{if(process.env.DODD_HOME){const file=path.join(process.env.DODD_HOME,'.dodd/fixture-brokers.jsonl');fs.mkdirSync(path.dirname(file),{recursive:true});fs.appendFileSync(file,JSON.stringify(value)+'\\n');}};
     const spawn=cp.spawn, spawnSync=cp.spawnSync;
-    cp.spawn=(cmd,args,opts)=>{if(cmd==='cmd.exe'&&args[2]==='start'){record({kind:'broker',args,port:opts.env?.DODD_DASHBOARD_PORT}); const ps=args.indexOf('powershell.exe'); if(ps>=0){const script=Buffer.from(args[args.indexOf('-EncodedCommand')+1],'base64').toString('utf16le');const payload=/--dashboard-console '([^']+)'/.exec(script);if(!payload)throw new Error('missing console payload');const start=JSON.parse(Buffer.from(payload[1],'base64')); const fd=fs.openSync(path.join(process.env.DODD_HOME,'.dodd/fixture-broker.log'),'a');try{return spawn(process.execPath,start,{...opts,stdio:['ignore',fd,fd],windowsVerbatimArguments:false,windowsHide:true});}finally{fs.closeSync(fd);}} return spawn('cmd.exe',['/d','/c','call','.\\\\start.bat',...args.slice(args.indexOf('.\\\\start.bat')+1).filter(a=>!/^[12]\\^>/.test(a))],{...opts,windowsVerbatimArguments:false,windowsHide:true,env:{...opts.env,DODD_CONSOLE:'1'}});}return spawn(cmd,args,opts);};
+    cp.spawn=(cmd,args,opts)=>{if(cmd==='cmd.exe'&&args[2]==='start'){record({kind:'broker',args,port:opts.env?.DODD_DASHBOARD_PORT}); const ps=args.findIndex(a=>/[\\\\/]powershell\\.exe$/i.test(a)); if(ps>=0){const script=Buffer.from(args[args.indexOf('-EncodedCommand')+1],'base64').toString('utf16le');const payload=/--dashboard-console '([^']+)'/.exec(script);if(!payload)throw new Error('missing console payload');const start=JSON.parse(Buffer.from(payload[1],'base64')); const fd=fs.openSync(path.join(process.env.DODD_HOME,'.dodd/fixture-broker.log'),'a');try{return spawn(process.execPath,start,{...opts,stdio:['ignore',fd,fd],windowsVerbatimArguments:false,windowsHide:true});}finally{fs.closeSync(fd);}} return spawn('cmd.exe',['/d','/c','call','.\\\\start.bat',...args.slice(args.indexOf('.\\\\start.bat')+1).filter(a=>!/^[12]\\^>/.test(a))],{...opts,windowsVerbatimArguments:false,windowsHide:true,env:{...opts.env,DODD_CONSOLE:'1'}});}return spawn(cmd,args,opts);};
     cp.spawnSync=(cmd,args,opts)=>{if(['open','xdg-open','cmd.exe'].includes(cmd)&&args.some(arg=>String(arg).startsWith('http://localhost:'))){record({kind:'browser',url:args.at(-1)});return {status:0,stdout:'',stderr:''};}return spawnSync(cmd,args,opts);};syncBuiltinESMExports();`);
   write(path.join(core, 'ops/scripts/upgrade.mjs'), `import fs from 'node:fs';import path from 'node:path';const args=process.argv.slice(2);if(args.includes('--check'))console.log(JSON.stringify({planId:'fixture-plan',core:{current:'0.50.1',target:'0.51.0'},packs:[]}));else if(args.includes('prepare'))console.log('{"txn":"fixture-txn"}');else if(args.includes('commit'))fs.writeFileSync(path.join(args[args.indexOf('--ws')+1],'.dodd/fixture-upgraded'),'yes');`);
 
@@ -226,6 +228,13 @@ try {
   r = await result(launch(process.execPath, [standalone, '--ws', b, '--core', core, '--port', String(pb), '--restart-only'], b)); await ready(b, pb);
   check('standalone restart-only carries the selected port through the shim', r.status === 0 && readJson(trace(b)).pid !== restartOnlyPid && readJson(trace(b)).port === pb, r.output);
   r = await stop(b, pb); check('standalone restart owner remains stoppable', r.status === 0, r.output);
+  // A start without supervisor whose own process is killed: its web server ends too, and the next start works.
+  const direct = cli(b, ['start', '--port', String(pb)], { DODD_SUPERVISOR: '0' }); await ready(b, pb, direct);
+  const directWeb = processSnapshot().get(readJson(trace(b)).pid); process.kill(readJson(receipt(b)).owner.pid, 'SIGKILL');
+  check('a direct start that is killed takes its web server with it', await until(async () => !await listening(pb) && !sameProcess(directWeb, processSnapshot().get(directWeb.pid)), 10000), diagnostic(direct));
+  await until(() => !alive(direct));
+  const again = cli(b, ['start', '--port', String(pb)], { DODD_SUPERVISOR: '0' }); await ready(b, pb, again);
+  r = await stop(b, pb); check('... and a new start runs and stops', r.status === 0 && !await listening(pb), r.output);
 
   const foreignWs = workspace('foreign'), foreignPort = await freePort();
   const foreignFile = path.join(tmp, 'foreign-next.mjs'); write(foreignFile, `import net from 'node:net';net.createServer().listen(${foreignPort},'127.0.0.1');`);
@@ -269,8 +278,14 @@ try {
   const ws = workspace('mcp port'), port = await freePort(), used = await freePort(), other = await freePort(), good = await freePort();
   const holder = net.createServer((s) => s.destroy()).listen(used, '127.0.0.1');
   const web = net.createServer((s) => { s.on('error', () => {}); s.resume(); s.end('HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n'); }).listen(other, '127.0.0.1');
+  const dash = await freePort();
+  const another = http.createServer((req, res) => { res.setHeader('content-type', 'application/json');
+    if (req.url.startsWith('/api/health')) return res.end(JSON.stringify({ schema: 'dodd.health/1', roles: { web: { pid: process.pid } } }));
+    if (req.url === '/api/workspace-config') return res.end(JSON.stringify({ path: path.join(tmp, 'elsewhere', 'dodd.config.yaml') }));
+    res.statusCode = 404; res.end('{}'); }).listen(dash, '127.0.0.1');
   const at = ['--port', String(port)], said = /The MCP server does not run/;
-  for (const [value, why, more = {}] of [['abc', /DODD_MCP_PORT is not a port number from 1024 to 65535; unset it/], [String(used), new RegExp(`its port ${used} is used by another program; stop that program`)], [String(other), /is used by another program; stop that program/, { DODD_SUPERVISOR: '0' }], [String(good), null]]) {
+  for (const [value, why, more = {}] of [['abc', /DODD_MCP_PORT is not a port number from 1024 to 65535; unset it/], [String(used), new RegExp(`its port ${used} is used by another program; stop that program`)], [String(other), /is used by another program; stop that program/, { DODD_SUPERVISOR: '0' }],
+    [String(dash), /serves the Dodd dashboard of another workspace; set DODD_MCP_PORT to a free port/], [String(good), null]]) {
     const right = (text) => (why ? why.test(text) && text.match(new RegExp(said, 'g')).length === 1 : !said.test(text));
     let r = await result(cli(ws, ['start', '--background', ...at], { DODD_MCP_PORT: value, ...more }, false));
     const record = readJson(receipt(ws)); if (record) owners.push({ ws, port, row: record.owner, background: true }); // before the check: a failed one leaves nothing running
@@ -287,6 +302,7 @@ try {
   }
   await new Promise((r) => holder.close(r));
   await new Promise((r) => web.close(r));
+  another.closeAllConnections(); await new Promise((r) => another.close(r));
   }
   console.log(`stock-launch-port selftest: ${passed}/${passed} passed (${process.platform}/${process.arch})`);
 } finally {

@@ -1,10 +1,10 @@
-import { resolveMcpBridgePort } from '../../../packages/core-lib/src/mcp-ports.mjs';
+import { mcpBridgePortSentence, resolveMcpBridgePort } from '../../../packages/core-lib/src/mcp-ports.mjs';
 
 /** Read-only probe. Never include environment values or exception messages in diagnostics. */
 export async function checkMcpBridge({ env = process.env, fetch: fetcher = globalThis.fetch } = {}) {
   if (env.DODD_MCP_BRIDGE !== '1') return { result: 'skip', detail: 'optional bridge is disabled in this environment' };
   const port = resolveMcpBridgePort(env);
-  if (port === undefined) return { result: 'fail', detail: 'invalid or reserved bridge port' };
+  if (port === undefined) return { result: 'fail', detail: mcpBridgePortSentence(env) };
   if (!env.DODD_MCP_BRIDGE_TOKEN?.trim() || !env.DODD_MCP_BRIDGE_URL?.trim() || !env.DODD_MCP_BRIDGE_HEADERS?.trim()) return { result: 'fail', detail: 'bridge URL, token or authentication headers are missing' };
   try {
     const res = await fetcher(`http://127.0.0.1:${port}/health`, {

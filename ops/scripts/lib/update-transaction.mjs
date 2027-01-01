@@ -12,11 +12,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { ELSEWHERE, place } from '../../../packages/core-lib/src/lock-owner.mjs';
 import { takeLock, releaseLock, readLock } from '../../../packages/core-lib/src/locks.mjs';
 import { readState, writeState, samePath } from './versions.mjs';
-import { processSnapshot } from './dashboard-ownership.mjs';
+import { lockHolderGone, processSnapshot } from './dashboard-ownership.mjs';
 import { writeReceiptAtomic as writeAtomic } from './update-receipts.mjs';
 
+export { lockHolderGone };
 export const TXN_SCHEMA = 'dodd.update-txn/1';
 export const SELECTION_SCHEMA = 'dodd.selection/1';
 export const LOCK_FILE_NAME = 'dodd.packs.lock.json';
@@ -50,36 +52,16 @@ const putBytes = (file, bytes) => (bytes ? writeAtomic(file, bytes) : fs.rmSync(
 
 // ------------------------------------------------------------------ the update lock
 
-const validPid = (pid) => Number.isInteger(pid) && pid > 1 && pid <= 0x7fffffff;
-function definitelyGone(pid) {
-  try { process.kill(pid, 0); return false; } catch (e) { return e.code === 'ESRCH'; }
-}
-
-/**
- * True only when the lock's holder is proven gone: its pid is free, or it belongs to a process
- * born at another time (a reused pid). A live pid whose identity cannot be read keeps the lock:
- * missing OS metadata is not evidence that the holder went away.
- */
-export function lockHolderGone(holder, { snapshot = processSnapshot } = {}) {
-  if (!validPid(holder?.pid)) return true;
-  let row;
-  try { row = snapshot().get(holder.pid); } catch { return definitelyGone(holder.pid); }
-  if (typeof holder.birth === 'string' && typeof row?.birth === 'string' && row.birth !== holder.birth) return true;
-  // The process can exit after enumeration, including when recovery reuses
-  // the lock's snapshot. Check the PID before treating that snapshot as live.
-  return definitelyGone(holder.pid);
-}
-
 /**
  * Take the update lock for `txnId`, held by `ownerPid` (update.mjs passes its own pid; a bare run
  * holds it itself). Returns takeLock's result plus `birth`, the owner's OS start time (or null).
  */
 function acquire({ workspace, root, ownerPid = process.pid, snapshot = processSnapshot }, txnId) {
   let rows;
-  const snap = () => (rows ??= snapshot());
+  const snap = ({ fresh = false } = {}) => (rows = (!fresh && rows) || snapshot());
   let birth = null;
   try { birth = snap().get(ownerPid)?.birth ?? null; } catch { /* then stale only once the pid is free */ }
-  const record = { pid: ownerPid, birth, startedAt: new Date().toISOString(), workspace: workspace ? path.resolve(workspace) : null, journal: txnId };
+  const record = { pid: ownerPid, birth, at: place(), startedAt: new Date().toISOString(), workspace: workspace ? path.resolve(workspace) : null, journal: txnId };
   const taken = takeLock(updateLockFile({ workspace, root }), record, { isStale: (h) => lockHolderGone(h, { snapshot: snap }) });
   // Re-entrant for the same driver: update.mjs holds the lock for its transaction and runs
   // upgrade.mjs --recover --owner-pid <its pid> for that same journal. Same pid, same birth, same journal.
@@ -156,7 +138,12 @@ function updateBlocker(root, workspace) {
 
 function admitUpdate({ workspace, root, ownerPid, snapshot }, id) {
   const taken = acquire({ workspace, root, ownerPid, snapshot }, id);
-  if (!taken.ok) return refuse('txn-pending', `another update holds the update lock (pid ${taken.holder?.pid ?? 'unknown'})`, { holder: taken.holder });
+  if (!taken.ok) {
+    const h = taken.holder, file = updateLockFile({ workspace, root });
+    return refuse('txn-pending', Number.isInteger(h?.pid)
+      ? `another update or rollback holds the update lock (pid ${h.pid}${h.workspace ? `, workspace ${h.workspace}` : ''}${h.startedAt ? `, since ${h.startedAt}` : ''}): wait until it has ended. If process ${h.pid} isn't an update or rollback of Dodd, and no Dodd runs ${ELSEWHERE}, it is safe to delete ${file}`
+      : `the update lock ${file} is being written: try again in a minute`, { holder: h });
+  }
   const blocked = updateBlocker(root, workspace);
   if (blocked) { taken.release(); return blocked; }
   return taken;

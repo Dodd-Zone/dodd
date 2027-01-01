@@ -1,8 +1,7 @@
-import { spawn } from "node:child_process";
+import { spawn } from "@dodd/core-lib/child-process";
 import { statSync } from "node:fs";
-import { delimiter, resolve } from "node:path";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
-import { windowsPowerShell } from "@dodd/core-lib/windows-process-tree";
+import { delimiter, dirname, isAbsolute, resolve } from "node:path";
+import { windowsPowerShell } from "@dodd/core-lib/program-paths";
 
 // Keep the job handle in a separate process so it can terminate the job even
 // when the scheduler itself exits. EOF on stdin is the cancellation signal.
@@ -185,18 +184,20 @@ const encodedScript = Buffer.from(script, "utf16le").toString("base64");
 
 const quote = (arg: string) => '"' + arg.replace(/(\\*)"/g, '$1$1\\"').replace(/\\+$/, "$&$&") + '"';
 
-function findExecutable(bin: string, cwd: string, env: NodeJS.ProcessEnv): string {
+/** A name alone comes from PATH's absolute folders, never from `cwd`: that can be somebody else's repository. A path counts from `cwd`. */
+export function findExecutable(bin: string, cwd: string, env: NodeJS.ProcessEnv): string {
+  const isPath = /[\\/:]/.test(bin);
   const pathKey = Object.keys(env).sort().find((key) => key.toLowerCase() === "path");
   const searchPath = (pathKey ? env[pathKey] : process.env.PATH) ?? "";
-  const dirs = /[\\/:]/.test(bin) ? [cwd] : [cwd, ...searchPath.split(delimiter)];
+  const dirs = isPath ? [cwd] : searchPath.split(delimiter).map((dir) => dir.replace(/^"(.*)"$/, "$1")).filter((dir) => isAbsolute(dir));
   for (const dir of dirs) {
-    const file = resolve(cwd, dir.replace(/^"(.*)"$/, "$1"), bin);
+    const file = resolve(cwd, dir, bin);
     const candidates = /\.[^\\/]+$/.test(file) ? [file, file + ".com", file + ".exe"] : [file + ".com", file + ".exe"];
     for (const candidate of candidates) {
       if (statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
     }
   }
-  return resolve(cwd, bin); // CreateProcess reports the usual spawn error.
+  return resolve(isPath ? cwd : dirname(process.execPath), bin); // CreateProcess reports the usual spawn error.
 }
 
 export function spawnWindowsJob(bin: string, args: string[], cwd: string | undefined, env: NodeJS.ProcessEnv) {
@@ -206,7 +207,7 @@ export function spawnWindowsJob(bin: string, args: string[], cwd: string | undef
   ).map((key) => key + "=" + env[key]).join("\0") + "\0\0";
   const spec = { file, cwd, command: [bin, ...args].map(quote).join(" "), env: Buffer.from(block, "utf16le").toString("base64") };
   const child = spawn(windowsPowerShell(), ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodedScript], {
-    env: withoutMcpBridgeCredentials(process.env), windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true, stdio: ["pipe", "pipe", "pipe"],
   });
   child.stdin.on("error", () => {}); // Setup can fail before the launcher reads the spec.
   child.stdin.write(Buffer.from(JSON.stringify(spec), "utf8").toString("base64") + "\n");

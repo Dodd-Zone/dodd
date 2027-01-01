@@ -8,34 +8,17 @@
 // stderr in both modes so stdout is never polluted unexpectedly.
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { basename, dirname, join } from "node:path";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { resolveWorkspace } from "@dodd/core-lib/workspace";
 import { parseMcpPort } from "@dodd/core-lib/mcp-ports";
 import { DEFAULT_MCP_HOST, startHttpMcpServer } from "./http.ts";
-import { createDoddServer, type Workspace } from "./server.ts";
+import { createDoddServer } from "./server.ts";
+import { CODE_ROOT, workspaceFromEnv } from "./workspace-env.ts";
 
 console.log = (...args: unknown[]) => console.error(...args);
 
 // The activity log names who made each change; stdio defaults to claude unless DODD_ACTOR says otherwise.
 process.env.DODD_ACTOR ??= "claude";
-
-const CODE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-
-export function workspaceFromEnv(env: NodeJS.ProcessEnv): Workspace | string {
-  if (!env.DODD_HOME?.trim()) {
-    return "DODD_HOME is not set. Register the server with -e DODD_HOME=<your Dodd workspace folder> (the folder with content/ and dodd.config.yaml).";
-  }
-  const ws = resolveWorkspace(CODE_ROOT, env);
-  if (!existsSync(ws.contentDir)) {
-    return `DODD_HOME=${ws.root} has no content/ folder; point it at your Dodd workspace.`;
-  }
-  if (resolve(ws.root) === resolve(CODE_ROOT)) {
-    return `DODD_HOME points at the code checkout (${CODE_ROOT}); point it at your Dodd workspace instead.`;
-  }
-  return { contentDir: ws.contentDir, stateDir: ws.stateDir };
-}
 
 interface CliArgs {
   transport: "stdio" | "http";

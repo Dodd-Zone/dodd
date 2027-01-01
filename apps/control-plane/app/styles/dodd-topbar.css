@@ -66,7 +66,7 @@
   width: 256px;
   height: 32px;
   padding: 0 var(--dodd-space-md);
-  border: var(--dodd-border-width) solid var(--dodd-color-separator);
+  border: var(--dodd-border-width) solid var(--dodd-color-outline);
   border-radius: var(--dodd-radius-md);
   background: var(--dodd-color-surface);
   color: var(--dodd-color-text-muted);
@@ -79,7 +79,7 @@
 .topbar [data-part='search'] > kbd { padding: 0; border: 0; background: none; color: inherit; font: var(--dodd-type-mono-weight) var(--dodd-type-mono-size) / var(--dodd-type-mono-line) var(--dodd-type-mono-family); }
 
 @media (hover: hover) {
-  .topbar [data-part='search']:hover { border-color: var(--dodd-color-text-muted); color: var(--dodd-color-text-secondary); }
+  .topbar [data-part='search']:hover { border-color: var(--dodd-color-text-secondary); color: var(--dodd-color-text-secondary); }
 }
 
 /* ---- Trail: above the title of a nested page ---- */
@@ -157,6 +157,14 @@ main .dodd-tabs { margin: calc(-1 * var(--frame-pt)) calc(-1 * var(--frame-px)) 
 .dodd-tabs[data-earlier-tabs] { --fade-start: 16px; }
 .dodd-tabs[data-more-tabs] { --fade-end: 16px; }
 .dodd-tabs:is([data-earlier-tabs], [data-more-tabs]) { mask-image: linear-gradient(to right, transparent, var(--dodd-color-text) var(--fade-start, 0px), var(--dodd-color-text) calc(100% - var(--fade-end, 0px)), transparent); }
-/* The size of a finger. */
-@media (max-width: 760px), (pointer: coarse) { .dodd-tabs > a { min-height: 44px; } }
+/* The size of a finger. A short word's tab takes a press into the gap beside it, so that nothing moves. */
+@media (max-width: 760px), (pointer: coarse) {
+  .dodd-tabs > a { min-height: 44px; }
+  .dodd-tabs > a::before { content: ''; position: absolute; inset: 0 min(0px, calc(50% - var(--dodd-size-control-phone) / 2)); }
+}
+/* Where the side menu and the bar leave the title least room, the search gives up its keys, so that the longest name of a tab is read whole. */
+@media (min-width: 761px) and (max-width: 800px) {
+  .topbar [data-part='search'] { justify-content: center; min-width: var(--dodd-size-control-phone); }
+  .topbar [data-part='search'] > kbd { display: none; }
+}
 @media (pointer: coarse) { .topbar [data-part='search'] { height: var(--dodd-size-control-phone); } }

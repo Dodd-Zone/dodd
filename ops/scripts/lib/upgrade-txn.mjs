@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { readLock } from '../../../packages/core-lib/src/locks.mjs';
 import { advance, begin, ensureSelection, loadSelection, lockHolderGone, pendingNotice, pendingTransaction, recover, recoverCommand, rollback, txnRoot, updateLockFile } from './update-transaction.mjs';
 import { activeIds, checkPacks } from './pack-check.mjs';
@@ -63,7 +63,7 @@ function runCheck(coreDir, ws, whatIf = null) {
   const script = path.join(coreDir, 'ops', 'scripts', 'packs.mjs');
   if (!fs.existsSync(script)) throw coded('to-core-unsupported', `core ${coreDir} has no ops/scripts/packs.mjs: it cannot validate a transaction (a core before v0.52)`);
   const r = spawnSync(process.execPath, [script, 'check', '--ws', ws, '--json', ...(whatIf ? ['--what-if', whatIf] : [])], { encoding: 'utf8', windowsHide: true });
-  try { return JSON.parse(r.stdout); } catch { throw coded('check-failed', `packs.mjs check in ${coreDir} failed (exit ${r.status}): ${(r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ')}`); }
+  try { return JSON.parse(r.stdout); } catch { throw coded('check-failed', `packs.mjs check in ${coreDir} failed (exit ${r.status}): ${(r.stderr || r.stdout).trim().split('\n').filter((l) => !/^\[dodd\] (?:not )?handed to /.test(l)).slice(-2).join(' ')}`); }
 }
 
 /**
@@ -73,18 +73,21 @@ function runCheck(coreDir, ws, whatIf = null) {
  * without one: adding pins is the owner's explicit `dodd packs lock` (D5), or `add` (the ids `dodd packs
  * install` was told to install). A blocker on a pinned or added pack (a
  * release that does not verify, a moved tag, an identity problem) refuses before anything stops.
+ * `stopped` (the updater only) are the packs the owner lets stop: one outside the new core's range keeps its pin.
  * `planned` is for the preflight, which reads planned copies of the releases (gatherPacks' `planned`).
  */
-export async function candidateLock({ ws, toCore, moduleRoots, add = [], planned }) {
+export async function candidateLock({ ws, toCore, moduleRoots, add = [], stopped = null, planned }) {
   const { gatherPacks } = await import('../packs.mjs');
   const { planLock } = await import('./pack-lock-plan.mjs');
   const { stringifyPacksLock } = await import('../../../packages/core-lib/src/pack-host.mjs');
   const g = gatherPacks({ workspaceRoot: ws, coreRoot: toCore.dir, coreVersion: toCore.version, moduleRoots, planned });
   if (!g.lock.parsed?.ok) throw coded('lock-invalid', `dodd.packs.lock.json is invalid: ${(g.lock.parsed?.errors ?? []).slice(0, 2).map((e) => e.message).join('; ')}`);
   const current = { ...g.lock.parsed.lock, text: g.lock.text };
-  const plan = planLock({ current, packs: g.packs });
+  const plan = planLock({ current, packs: g.packs, allowStopped: stopped ?? [] });
   const blocked = plan.blockers.filter((b) => b.id === null || current.packs.has(b.id) || add.includes(b.id));
-  if (blocked.length) throw coded('lock-blocked', `the pack lock cannot follow the planned releases: ${blocked.map((b) => `${b.id ?? 'lock'}: ${b.code}: ${b.message}`).join('; ')}`);
+  // Only the updater has the option, so only its refusal names it.
+  const hint = (b) => (stopped && b.code === 'core-out-of-range' ? ` (--allow-stopped ${b.id} keeps it installed and held)` : '');
+  if (blocked.length) throw coded('lock-blocked', `the pack lock cannot follow the planned releases: ${blocked.map((b) => `${b.id ?? 'lock'}: ${b.code}: ${b.message}${hint(b)}`).join('; ')}`);
   const next = new Map([...current.packs].map(([id, pin]) => [id, plan.lock.packs.get(id) ?? pin]));
   for (const id of add) if (plan.lock.packs.has(id)) next.set(id, plan.lock.packs.get(id));
   return Buffer.from(stringifyPacksLock({ schema: plan.lock.schema, packs: next }));
@@ -138,7 +141,7 @@ export async function prepare({ ws, root, planId, from, moves, consents, ownerPi
         }
         planned.push(at);
       }
-      if (lockBytes) toLock = await candidateLock({ ws, toCore, moduleRoots: [path.join(toCore.dir, 'modules'), ...planned] });
+      if (lockBytes) toLock = await candidateLock({ ws, toCore, moduleRoots: [path.join(toCore.dir, 'modules'), ...planned], stopped: consents.stopped ?? [] });
       const candidate = path.join(txn.dir, 'candidate.lock.json');
       if (toLock) fs.writeFileSync(candidate, toLock);
       const whatIf = path.join(txn.dir, 'what-if.json');

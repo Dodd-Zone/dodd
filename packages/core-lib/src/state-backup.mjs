@@ -20,7 +20,8 @@
 // Plain ESM with hand-written types (state-backup.d.mts) so ops scripts and
 // Doctor can import it under bare node.
 
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./child-process.mjs";
+import { windowsPowerShell } from "./program-paths.mjs";
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync, closeSync, copyFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync,
@@ -202,7 +203,7 @@ export function processStart(pid) {
       return `proc:${stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]}`;
     }
     const r = process.platform === "win32"
-      ? spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`], { encoding: "utf8", windowsHide: true, timeout: 15000 })
+      ? spawnSync(windowsPowerShell(), ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`], { encoding: "utf8", windowsHide: true, timeout: 15000 })
       : spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5000 });
     const out = (r.stdout ?? "").trim();
     return r.status === 0 && out ? out : null;

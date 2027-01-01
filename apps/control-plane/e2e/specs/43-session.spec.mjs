@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { after, before } from "node:test";
 import { claudeId, files, OWN, RETRY, SUBAGENT, SUBAGENTS, writeClaude, writeNoSessions, writeSessions } from "../fixtures/sessions.mjs";
 import { expectNotClipped, expectTargets } from "../lib/assertions.mjs";
+import { edgeContrast } from "../lib/device.mjs";
 import { expectAccessible } from "../lib/list-page.mjs";
 import { eventually } from "../lib/page.mjs";
 import { expectRecord, heading, panel } from "../lib/record.mjs";
@@ -87,6 +88,8 @@ flow("session.search", { server: "empty" }, async ({ page, go }) => {
   const search = panel(page).getByRole("searchbox", { name: "Search this session" });
   const count = panel(page).locator(".dodd-transcript [data-part='count']");
   assert.equal(await search.inputValue(), "timeout", "what the list was searched for");
+  const has = await edgeContrast(panel(page).locator(".dodd-transcript .dodd-search"));
+  assert.ok(has >= 3, `its edge is seen: ${has.toFixed(2)}:1`);
   await eventually(async () => assert.equal(await said(count), "timeout · 1 of 4"));
   await search.press("Enter");
   await search.press("Enter");

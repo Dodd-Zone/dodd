@@ -65,6 +65,17 @@ async function main() {
     await k.act("undo");
     assert.equal(text(k, "2"), "Shelf");
   }
+  { // the round is withdrawn while a wish to discuss a sent answer is typed: the question says why that isn't saved; a changed answer still is
+    const now = (closed: boolean, own = false): RoundState => { const r = round(); r.questions[0]!.answer = { choices: ["A"], at: AT, by: "me" }; if (closed) r.withdrawn = { at: AT, by: "agent", reason: "Done" }; if (own) r.questions[0]!.withdrawn = { at: AT, by: "agent", reason: "Done" }; return { round: r, drafts: {}, looks: {}, stamp: closed ? "2" : "1" }; };
+    for (const own of [false, true]) {
+      const k = new Keeper(now(false), async (_path, body) => ((body as { input: { discuss?: boolean } }).input.discuss ? { ok: false, error: "The round was withdrawn.", refused: [{ question: "1", why: "withdrawn" }], state: now(true, own) } : { ok: true, state: now(true) }), { read: () => null, write: () => {} });
+      k.edit("1", { discuss: true, note: "Why?" });
+      assert.equal(await k.settle(), own, own ? "a question that is closed itself holds nothing up" : "it isn't saved, and the look doesn't open as if it were");
+      assert.deepEqual([k.now().typed["1"]?.problem, k.now().typed["1"]?.why], own ? ["closed", undefined] : ["failed", "The round was withdrawn."]);
+      assert.equal(k.drafts()["1"]?.note, "Why?", "what was typed stays");
+      if (!own) { k.edit("1", { choices: ["B"] }); assert.equal(await k.settle(), true); }
+    }
+  }
   { // two windows
     const { self, window, state } = dashboard(), a = window(), b = window();
     a.edit("2", { text: "Mine" });

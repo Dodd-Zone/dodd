@@ -14,10 +14,11 @@
 //
 // Nothing here sends anything or prints a token. Selftest: node packages/core-lib/src/outward-action.selftest.mjs
 
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./child-process.mjs";
 import { ghEnvFor } from "./gh-accounts.mjs";
 import { checkOutwardTarget } from "./inbound-contract.mjs";
 import { withoutMcpBridgeCredentials } from "./mcp-bridge-env.mjs";
+import { ghStart } from "./program-paths.mjs";
 
 const GH_TIMEOUT_MS = 15_000;
 const LOGIN = /^[A-Za-z0-9][A-Za-z0-9._[\]-]{0,99}$/;
@@ -45,7 +46,8 @@ export async function runOutwardAction({ declared, resolve, execute }) {
 function runGh(args, env) {
   const fake = env.DODD_GH_BIN;
   const opts = { encoding: "utf8", windowsHide: true, env, timeout: GH_TIMEOUT_MS };
-  const r = fake ? spawnSync(process.execPath, [fake, ...args], opts) : spawnSync("gh", args, opts);
+  const gh = ghStart(env);
+  const r = fake ? spawnSync(process.execPath, [fake, ...args], opts) : spawnSync(gh.command, args, { ...opts, cwd: gh.cwd });
   return r.error || r.status !== 0 ? null : String(r.stdout ?? "").trim();
 }
 

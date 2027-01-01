@@ -403,7 +403,8 @@ const candidate: Adapter<CandidateRecord> = {
     reach: far({ always, guard, prompts }), ...advice(item.suggestion, target, edits, advised),
     blocked: "It would change a memory file outside this staging copy.",
     state: staging && item.source.kind === "memory" ? { word: "Not on a staging copy", role: "muted" } : item.supersededBy ? { word: "A newer draft exists", role: "warn" } : exists ? { word: "The lesson exists already", role: "info" }
-      : !valid ? { word: "Draft isn't a valid lesson", role: "warn" } : held ? { word: "Over this week's limit", role: "muted" } : WAITING,
+      : !valid ? { word: "Draft isn't a valid lesson", role: "warn" } : held ? { word: "Over this week's limit", role: "muted" }
+      : !Date.parse(item.expiresAt ?? "") ? { word: "Never expires", role: "muted" } : WAITING,
   }),
   actions: ({ item, expected, held, exists, target, edits, advised, valid, always, guard, prompts, staging, lessonsOn }) => {
     const call = (action: string) => post("/api/lessons/candidates", { cid: item.cid, action, expected });
@@ -411,8 +412,10 @@ const candidate: Adapter<CandidateRecord> = {
     // Accept and Merge turn a memory file of the coding agent, which is outside the workspace, into a pointer.
     const memory = item.source.kind === "memory", outside = staging && memory, risk = memory ? "outside" as const : null;
     const pointer = memory ? [PROMISED.memory] : [];
-    const writes = (reach: ReviewReach, wording: string[]) => [
-      lessonsOn ? PROMISED.approval : "Writes the lesson. Agents get it only once you approve it in Review.",
+    // Without a trigger no session gets it, approved or not.
+    const starts = item.draft.triggers, silent = !always && !starts?.tools?.length && !starts?.prompt?.length;
+    const writes = (reach: ReviewReach, wording: string[], bare = silent) => [
+      bare && !reach.always ? "Writes the lesson. It has no trigger, so no session gets it until you add one to its file." : lessonsOn ? PROMISED.approval : "Writes the lesson. Agents get it only once you approve it in Review.",
       ...(reach.always ? ["It goes to every session."] : []), ...(reach.guard ? [reach.guard === "deny" ? "It refuses matching tool calls." : "It asks you before matching tool calls."] : []),
       ...(reach.prompts.length ? [`Its trigger ${quote(reach.prompts[0]!, 80)} fits nearly every message.`] : []),
       ...pointer, ...wording,
@@ -422,7 +425,7 @@ const candidate: Adapter<CandidateRecord> = {
     const choices = [
       ...(valid && !exists && !outside ? [
         act("accept", "Accept", writes({ always, guard, prompts }, edits.length ? ["It writes the original wording, not the suggested one."] : []), call("accept"), { risk, needs: read({ always, guard, prompts }), ...first }),
-        ...(advised && taken.length ? [act("accept-suggested", "Accept as suggested", writes(advised, suggested), post("/api/lessons/candidates", { cid: item.cid, action: "accept", expected, edits: Object.assign({}, ...taken.map((e) => e.send)) }), { risk, needs: read(advised), ...first })] : []),
+        ...(advised && taken.length ? [act("accept-suggested", "Accept as suggested", writes(advised, suggested, silent && !taken.some((e) => e.label === "Triggers")), post("/api/lessons/candidates", { cid: item.cid, action: "accept", expected, edits: Object.assign({}, ...taken.map((e) => e.send)) }), { risk, needs: read(advised), ...first })] : []),
       ] : []),
       ...(outside ? [] : [act("merge", "Merge", [target ? `Adds the source to the lesson ${quote(target.title)}, without a new lesson.` : "Adds the source to a lesson you have, without a new lesson.", ...pointer].join(" "), call("merge"), { risk, needs: ["target"], ...aim(target), ...first })]),
       // Rejecting a held one would have to admit it first, which uses up a place of this week.

@@ -9,11 +9,12 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadJobConfig } from "./load.ts";
+import { discoverJobs, loadJobConfig } from "./load.ts";
 import { listModules } from "./modules.ts";
 import type { JobConfig } from "./schema.ts";
 import {
   effectiveEnabled,
+  isListedJob,
   loadWorkspaceConfig,
   writeJobSchedule,
   writeJobEnabled,
@@ -103,6 +104,26 @@ try {
   writeFileSync(file, ["advisor:", "  models:", "    authorVendors:", '      custom: ["(", "nebula-bot"]', ""].join("\n"));
   check("advisor.models.authorVendors loads, even with an invalid regex in it", !loadWorkspaceConfig(dir, file).error);
 
+  // --- lessons.notFailures: a broken entry never fails the file; the check of the settings names it ---
+  const validateList = () => spawnSync(process.execPath, ["--import", "tsx", "src/validate-cli.ts"], { cwd: join(import.meta.dirname, ".."), env: { ...process.env, DODD_HOME: listWs }, encoding: "utf8", windowsHide: true, timeout: 60_000 });
+  const listWs = join(dir, "not-failures");
+  mkdirSync(join(listWs, "content"), { recursive: true });
+  const listFile = join(listWs, "dodd.config.yaml");
+  writeFileSync(listFile, 'lessons:\n  notFailures:\n    - HOLD\n    - 42\n    - ""\n    - WAIT: later\n');
+  check("lessons.notFailures loads, even with broken entries", !loadWorkspaceConfig(listWs, listFile).error, loadWorkspaceConfig(listWs, listFile).error);
+  const named = validateList();
+  const skipped = named.stdout.split(/\r?\n/).filter((l) => l.startsWith("warning: lessons.notFailures"));
+  check("validate names each broken entry of lessons.notFailures by its number, as a warning", named.status === 0 && skipped.length === 3 && [2, 3, 4].every((n, i) => skipped[i].includes(`entry ${n} is`)), named.stdout + named.stderr);
+  writeFileSync(listFile, "scheduler:\n  paused: true\nlessons:\n  # notFailures:\n  #   - HOLD\n");
+  const emptied = loadWorkspaceConfig(listWs, listFile);
+  check("an empty lessons key keeps the other settings", !emptied.error && emptied.config.scheduler?.paused === true, emptied.error);
+  writeFileSync(listFile, "lessons:\n  notFailures: HOLD\n");
+  check("validate says when lessons.notFailures is no list", /^warning: lessons\.notFailures .* is not a list/m.test(validateList().stdout));
+  writeFileSync(listFile, "lessons:\n  notFailures: [HOLD, 'WAIT: later']\n");
+  check("validate is silent about a good list", !/lessons\.notFailures/.test(validateList().stdout));
+  writeFileSync(listFile, "lessons:\n  notFailure: [HOLD]\n");
+  check("an unknown lessons key is refused", /notFailure/.test(loadWorkspaceConfig(listWs, listFile).error ?? ""));
+
   // --- a broken dodd.config.yaml keeps Claude jobs off (they spend tokens); node jobs keep their default ---
   const claudeJob = { name: "digest", runner: "claude", enabled: true } as JobConfig;
   const nodeJob = { name: "sweep", runner: "node", enabled: true } as JobConfig;
@@ -163,6 +184,20 @@ try {
   } finally {
     process.emitWarning = emit;
   }
+
+  // --- a job for the maintainers of Dodd is listed once the settings say something about it ---
+  const listed = (yaml: string, audience?: "maintainer", enabled = false) => {
+    writeFileSync(file, yaml);
+    return isListedJob({ name: "digest", audience, runner: "node", enabled }, loadWorkspaceConfig(dir, file));
+  };
+  check("a job for everybody is always listed", listed("{}\n") && listed("jobs:\n  digest: { enabled: false }\n"));
+  check("one for maintainers isn't, whatever the settings say about others", !listed("{}\n", "maintainer") && !listed("jobs:\n  other: { enabled: true }\n", "maintainer"));
+  check("...and is with an entry of its own, on or off", listed("jobs:\n  digest: { enabled: true }\n", "maintainer") && listed("jobs:\n  digest: { enabled: false }\n", "maintainer"));
+  check("...and without one while its definition has it on: nothing runs unseen", listed("{}\n", "maintainer", true) && listed("jobs:\n  digest: { enabled: false }\n", "maintainer", true));
+  const updates = join(import.meta.dirname, "../../../modules/updates");
+  check("the two jobs of the core that only its maintainers need say so, and no other of the module does",
+    discoverJobs(join(updates, "jobs")).jobs.map((j) => `${j.name}:${j.audience ?? ""}`).join() === "council-queue-reporter:maintainer,release-check:,scratch-sweep:maintainer");
+  check("the module's settings no longer name those of the council", !/council/i.test(readFileSync(join(updates, "dodd.module.yaml"), "utf8")));
 
   // --- the validate command names each job that is on but that the scheduler can't start (@dodd/jobs tests which) ---
   const checked = join(dir, "checked");

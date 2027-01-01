@@ -12,6 +12,7 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { CORE_RULES_FILE, coreRulesText } from "@dodd/core-lib/core-rules";
 import { memoryDirFor } from "@dodd/lessons";
 import type { Health } from "../lib/health-checks";
 
@@ -48,17 +49,22 @@ async function readOne() {
 }
 
 const made: string[] = [];
+/** Dodd's rules, as setup writes them. */
+const RULES = coreRulesText(fs.readFileSync(new URL("../../../CLAUDE.core.md", import.meta.url), "utf8"));
 const temp = () => { const dir = fs.mkdtempSync(path.join(tmpdir(), "dodd-health-")); made.push(dir); return dir; };
 const workspace = (files: Record<string, string>) => {
   const ws = temp();
   fs.mkdirSync(path.join(ws, "content"), { recursive: true });
-  for (const [rel, text] of Object.entries(files)) {
+  for (const [rel, text] of Object.entries({ [CORE_RULES_FILE]: RULES, ...files })) {
     fs.mkdirSync(path.dirname(path.join(ws, rel)), { recursive: true });
     fs.writeFileSync(path.join(ws, rel), text);
   }
   return ws;
 };
-const home = temp();
+// A process takes its folders with it, also after a failed check. Only one that a signal ends (Ctrl+C, a time limit) leaves them.
+process.on("exit", () => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
+const READS = process.argv[2] === "read"; // a process that reads one workspace makes no folder
+const home = READS ? "" : temp();
 const read = (ws: string, extra: Record<string, string> = {}): Health => {
   const env: NodeJS.ProcessEnv = { ...process.env, ...extra, DODD_HOME: ws, DODD_SCHEDULER: "0", CLAUDE_CONFIG_DIR: path.join(home, ".claude") };
   delete env.DODD_STAGING;
@@ -86,7 +92,6 @@ const approve = async (ws: string) => {
 const unknown = (h: Health) => h.checks.filter((c) => c.count === null).map((c) => c.id).sort();
 
 async function main() {
- try {
   const broken = workspace({
     "CLAUDE.md": "@missing-import.md\n",
     "content/ops-runs/nightly/2020-01/2020-01-05-nightly.md": md("title: Old report\ndate: 2020-01-05", "Body.\n"),
@@ -192,6 +197,23 @@ async function main() {
     assert.deepEqual(h.unread.map((u) => u.source), ["vault"]);
   });
 
+  await check("a copy of Dodd's rules that is older, newer, edited or missing is named", () => {
+    const named = (files: Record<string, string>, drop = false) => {
+      const ws = workspace({ "CLAUDE.md": "Rules.\n", ...files });
+      if (drop) fs.rmSync(path.join(ws, CORE_RULES_FILE));
+      return byId(read(ws), "loaded-size").items.map((i) => i.title);
+    };
+    assert.deepEqual(named({}), []);
+    assert.deepEqual(named({ [CORE_RULES_FILE]: coreRulesText("older\n") }), ["Dodd's rules are not the ones of this version"]);
+    assert.deepEqual(named({ [CORE_RULES_FILE]: coreRulesText("newer\n", "99.0.0") }), ["Dodd's rules are newer than this Dodd"]);
+    assert.deepEqual(named({ [CORE_RULES_FILE]: `${RULES}mine\n` }), ["Dodd's rules were edited in this workspace, or have a merge conflict"]);
+    assert.deepEqual(named({}, true), ["Dodd's rules are missing"]);
+    // The migration leaves a linked folder and an own import alone: no promise without that.
+    const ws = workspace({ "CLAUDE.md": "Rules.\n" });
+    fs.rmSync(path.join(ws, CORE_RULES_FILE));
+    assert.match(JSON.stringify(byId(read(ws), "loaded-size").items), /unless a link or your own import/);
+  });
+
   await check("a link to nothing is there and can't be read: each one is named, once", () => {
     const ws = workspace({ "CLAUDE.md": "Rules.\n" });
     for (const rel of ["content/vault", "content/ops-runs", ".claude/skills"]) unreadable(ws, rel);
@@ -257,6 +279,15 @@ async function main() {
     assert.match(byId(problems, "reports-unread").meaning, /not marked read/);
   });
 
+  await check("a session folder with a handoff is no session without a summary; one with neither is", () => {
+    const at = (name: string) => `content/missions/alpha/sessions/2020-01-${name}`, log = md("type: session\ndate: 2020-01-02", "# Text\n");
+    const ws = workspace({ "CLAUDE.md": "Rules.\n", "content/missions/alpha/README.md": md("title: Alpha\nstatus: active"),
+      [at("01-handoff/handoff.md")]: log, [at("02-both/handoff.md")]: log, [at("02-both/summary.md")]: log, [at("03-summary/summary.md")]: log,
+      [at("05-notes/notes.md")]: "x\n", [at("06-like/my-handoff.md")]: "x\n", [at("07-below/old/handoff.md").replace("alpha", "beta")]: log, "content/missions/beta/README.md": md("title: Beta\nstatus: active") });
+    fs.mkdirSync(path.join(ws, at("04-empty")));
+    assert.deepEqual(byId(read(ws), "session-logs").items.map((i) => i.title).sort(), ["2020-01-04-empty", "2020-01-05-notes", "2020-01-06-like", "2020-01-07-below"]);
+  });
+
   await check("a session with a faulty log and no summary is one item at a file that exists", () => {
     const ws = workspace({ "CLAUDE.md": "Rules.\n", "content/missions/alpha/README.md": md("title: Alpha\nstatus: active"),
       "content/missions/alpha/sessions/2020-01-02-quiet/interaction-log.md": md("type: interaction-log\nschema: 2", "```yaml\nfriction: [\n```\n") });
@@ -264,6 +295,34 @@ async function main() {
     assert.equal(c.count, 1, JSON.stringify(c.items));
     assert.match(c.items[0].detail!, /No summary.*; /);
     assert.ok(fs.existsSync(path.join(ws, "content", new URL(c.items[0].href!, "http://x").searchParams.get("item")!)));
+  });
+
+  await check("a memory name that a maintenance review lists is no broken link; a link that leads nowhere is one", () => {
+    const review = (day: string) => `content/ops-runs/maintenance-review/${day.slice(0, 7)}/${day}-maintenance-review.md`;
+    const ws = workspace({ "CLAUDE.md": "Rules.\n",
+      [review("2020-01-01")]: md("type: report", "### Memory links that resolve nowhere (2)\n\n- note_a.md: [[quoted-old]]\n- note_b.md: [[quoted-too]]\r\n\nSee [[gone-review]].\n- [[gone-item]]\n  - note_c.md: [[gone-indented]]\n- note_d.md: [[gone-tail]] and more\n"),
+      [review("2020-02-01")]: md("type: report", "- note_a.md: `[[quoted-new]]`\n\n```\n- note_a.md: [[quoted-block]]\n```\n"),
+      "content/ops-runs/nightly/2020-01/2020-01-05-a.md": md("title: A", "- note_a.md: [[gone-report]]\n"),
+      "content/missions/alpha/README.md": md("title: Alpha\nstatus: active", "- note_a.md: [[gone-mission]]\n"),
+      "content/vault/lessons/one/README.md": md("type: lesson\nid: one\ntitle: One", "[[gone-lesson]]\n") });
+    assert.deepEqual(byId(read(ws), "wiki-links").items.map((i) => /\[\[(.+)\]\]/.exec(i.detail!)![1]).sort(), ["gone-indented", "gone-item", "gone-lesson", "gone-mission", "gone-report", "gone-review", "gone-tail"]);
+  });
+
+  await check("a line like those of a maintenance review, outside its list of memory links, is checked", () => {
+    const ws = workspace({ "CLAUDE.md": "Rules.\n", "content/ops-runs/maintenance-review/2020-01/2020-01-01-maintenance-review.md": md("type: report",
+      "- x.md: [[gone-before]]\n\n### Memory links that resolve nowhere (2)\n\n- note_a.md: [[quoted-old]]\r\n- note b.md: [[quoted-last]]\n- [[gone-first]] is in a.md: [[x]]\n\n## Knowledge health\n\n- See runbook.md: [[gone-after]]\n") });
+    assert.deepEqual(byId(read(ws), "wiki-links").items.map((i) => /\[\[(.+)\]\]/.exec(i.detail!)![1]).sort(), ["gone-after", "gone-before", "gone-first", "x"]);
+  });
+
+  await check("a handoff.md that is a folder or a link to nothing is no handoff", () => {
+    const at = (name: string) => `content/missions/${name}/sessions/2020-01-02-${name}`, home = md("title: A\nstatus: active");
+    const ws = workspace({ "CLAUDE.md": "Rules.\n", "content/missions/folder/README.md": home, "content/missions/nowhere/README.md": home, "content/missions/round/README.md": home, "content/missions/fine/README.md": home, [`${at("fine")}/handoff.md`]: "# Text\n" });
+    fs.mkdirSync(path.join(ws, at("folder"), "handoff.md"), { recursive: true });
+    unreadable(ws, `${at("nowhere")}/handoff.md`);
+    const round = path.join(ws, at("round"), "handoff.md"); // a link to itself
+    fs.mkdirSync(path.dirname(round), { recursive: true });
+    fs.symlinkSync(round, round, "junction");
+    assert.deepEqual(byId(read(ws), "session-logs").items.map((i) => i.title).sort(), ["2020-01-02-folder", "2020-01-02-nowhere", "2020-01-02-round"]);
   });
 
   await check("titles are visible text, and an address that wouldn't open is left out", () => {
@@ -536,13 +595,24 @@ async function main() {
     assert.deepEqual([row.result, /^(\d+) broken/.exec(row.detail)?.[1]], ["warn", String(byId(problems, "file-links").count)]);
   });
 
+  await check("a process that reads a workspace leaves no folder behind", () => {
+    const tmp = temp();
+    read(broken, { TMPDIR: tmp, TEMP: tmp, TMP: tmp });
+    assert.deepEqual(fs.readdirSync(tmp).filter((n) => n.startsWith("dodd-health-")), []);
+  });
+
+  await check("a run with a failed check leaves no folder behind either", () => {
+    const tmp = temp();
+    const run = spawnSync(process.execPath, ["--conditions=react-server", "--import", "tsx", SELF, "fail"], { env: { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp }, encoding: "utf8" });
+    assert.equal(run.status, 1, run.stderr.slice(-600));
+    assert.match(run.stderr, /made to fail/);
+    assert.deepEqual(fs.readdirSync(tmp).filter((n) => n.startsWith("dodd-health-")), []);
+  });
+
   console.log(`health.selftest: ${passed} checks passed`);
-} finally {
-  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
- }
 }
 
-(process.argv[2] === "read" ? readOne() : main()).catch((err) => {
+(READS ? readOne() : process.argv[2] === "fail" ? Promise.reject(new Error("made to fail")) : main()).catch((err) => {
   console.error(err);
   process.exit(1);
 });

@@ -24,7 +24,7 @@ import "@/lib/content-model";
 import { jobsWithState } from "@/lib/jobs";
 import { buildInboundFeed, inboundCachedCount, type InboundFeed } from "@/lib/data/inbound";
 import { releasesWaiting } from "@/lib/data/install";
-import { loadCounts } from "@/lib/data/counts";
+import { countsOfPage } from "@/lib/data/counts";
 import { inboxNotes } from "@/lib/data/tasks";
 import { withDeadline } from "@/lib/deadline";
 
@@ -137,7 +137,7 @@ export const getShellSignals = cache(async (): Promise<ShellSignals> => {
     getReports(),
     getItemsInView("missions-active"),
     releasesWaitingCount(),
-    loadCounts(),
+    countsOfPage(),
   ]);
 
   let inboxCount: number | null = null;

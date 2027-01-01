@@ -32,6 +32,8 @@ const rules = (r) => r.map((h) => h.rule);
   check('redact: a root followed by "-core" and " (" is still that root', redactLocal(plan, { roots: [[org, '<org>']], ...NONE }).startsWith('<org>\\dodd-core (versions'));
   check('redact: a longer root wins over its parent', redactLocal(`${org}\\dodd-core\\ops x ${org}\\dodd`, { roots: [[org, '<org>'], [`${org}\\dodd-core`, '<core>']], ...NONE }) === '<core>\\ops x <org>\\dodd');
   check('redact: "<root>-x" is not the root (a sibling folder)', redactLocal('C:\\w\\dodd-core and C:\\w\\dodd', { roots: [['C:\\w\\dodd', '<ws>']], ...NONE }) === 'C:\\w\\dodd-core and <ws>');
+  const dots = 'in C:\\w\\dodd... then C:\\w\\dodd. Not C:\\w\\dodd.zone or C:\\w\\dodd..x';
+  check('redact: three dots or a full stop end a root, a dot inside a name does not', redactLocal(dots, { roots: [['C:\\w\\dodd', '<ws>']], ...NONE }) === 'in <ws>... then <ws>. Not C:\\w\\dodd.zone or C:\\w\\dodd..x', redactLocal(dots, { roots: [['C:\\w\\dodd', '<ws>']], ...NONE }));
   const forms = [`${org}\\a`, org.replace(/\\/g, '/') + '/a', org.replace(/\\/g, '\\\\') + '\\\\a', '/c/Users/zqalice/Documents/Lab/acme_org/a', org.toLowerCase() + '\\a'];
   for (const f of forms) check(`redact: spelling ${f.slice(0, 14)}… is the root`, redactLocal(f, { roots: [[org, '<org>']], ...NONE }).startsWith('<org>'), redactLocal(f, { roots: [[org, '<org>']], ...NONE }));
   check('redact: the home folder', redactLocal('see C:\\Users\\zqalice\\notes.txt', { home: ME.home, tmp: '', host: '' }) === 'see <home>\\notes.txt');

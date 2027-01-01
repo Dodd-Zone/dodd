@@ -6,6 +6,7 @@ import "server-only";
 // wrong".
 
 import { readDecisions, type Decision } from "@dodd/tasks";
+import { readRounds } from "@dodd/tasks/rounds";
 import type { JobWithState } from "@dodd/jobs";
 import { STATE_ROOT } from "@/lib/config";
 import { contributions } from "@/lib/data/contributions";
@@ -29,7 +30,7 @@ function offReason(s: ReturnType<typeof schedulerState>): string | null {
 
 export async function loadNeedsYou() {
   const contrib = contributions();
-  const [reports, inbound, jobs, tasks, untracked, decisions, lessons, releases] = await Promise.allSettled([
+  const [reports, inbound, jobs, tasks, untracked, decisions, rounds, lessons, releases] = await Promise.allSettled([
     getReports(),
     getInbound(),
     getJobs(),
@@ -39,6 +40,7 @@ export async function loadNeedsYou() {
     // transcript folder from holding anything up (there is then no notice).
     timed("untracked sessions", () => untrackedSessions(4_000)),
     Promise.resolve().then(() => timed("decisions", () => readDecisions(STATE_ROOT, { open: true }))),
+    Promise.resolve().then(() => timed("rounds", () => readRounds(STATE_ROOT))),
     Promise.resolve().then(() => timed("lessons", () => getLessonsState())),
     // Local tags only (release-check fetches them), so no network here.
     releasesWaiting(),
@@ -95,6 +97,7 @@ export async function loadNeedsYou() {
     .filter(([, r]) => r.status === "rejected")
     .map(([name]) => name);
   if (questionsShort) unchecked.push("questions");
+  if (rounds.status === "rejected" || rounds.value.unread.length) unchecked.push("rounds of questions");
   // A reader that only ran into its short time limit is slow, not broken: there is then no notice, as the limit means.
   // A home that can't be listed answers "no sessions", so it is asked about too (untrackedSessions reads Claude Code's).
   const sessionsFailed = untracked.status === "rejected" ? !(untracked.reason instanceof SessionReaderTimeout) : unreadableAgents().includes("claude");
@@ -108,5 +111,5 @@ export async function loadNeedsYou() {
     if (!sessionsFailed) unchecked.push("sessions");
   }
 
-  return { contrib, reports, inbound, jobs, tasks, untracked, questions, lessons, releases, jobList, attention, unchecked };
+  return { contrib, reports, inbound, jobs, tasks, untracked, questions, rounds, lessons, releases, jobList, attention, unchecked };
 }

@@ -25,12 +25,6 @@ for (const name of ["HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "A
 }
 /** Rights that hold: not for root, and not on Windows. */
 const RIGHTS = process.platform !== "win32" && process.getuid?.() !== 0;
-// Node's watcher of a folder tree throws from an event of its own when a folder in it is locked. Next's server lives on, as this does.
-process.on("uncaughtException", (err: NodeJS.ErrnoException) => {
-  if (err.syscall === "lstat" && err.stack?.includes("recursive_watch")) return;
-  console.error(err);
-  process.exit(1);
-});
 
 const GROUPS: Record<string, string> = { "needs-you": "Needs you", agents: "Agents can fix", info: "For information" };
 const at = (rel: string) => path.join(ws, rel);

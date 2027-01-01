@@ -42,6 +42,8 @@ import {
 } from "./lib/service-supervisor.mjs";
 import { SCHEDULER_BOOTSTRAP, mcpRole, schedulerRole, standinRole, webPlan, writeFixtureWorkspace } from "./lib/service-roles.mjs";
 import { maskLine } from "./lib/log-mask.mjs";
+import { place } from "../../packages/core-lib/src/lock-owner.mjs";
+import { ownBirth, processSnapshot } from "./lib/dashboard-ownership.mjs";
 import { isPidAlive } from "./pack-services.mjs";
 import { APP_TOKEN, CLASSIC_TOKEN, JWT_TOKEN, leftOf, LOOSE_TOKENS, unmasked } from "../../packages/core-lib/src/fixtures/app-token.mjs";
 import { shownSecrets } from "../../packages/core-lib/src/fixtures/secret-texts.mjs";
@@ -77,6 +79,8 @@ async function ports(n) {
   return pickPorts(n);
 }
 const dead = (pid) => eventually(() => !isPidAlive(pid), 6000);
+/** For a second process: updateLock tries a rename again that Windows refuses while the file is read. */
+const LOCKS = new URL("../../packages/core-lib/src/locks.mjs", import.meta.url).href;
 const hb = (ws) => readJson(path.join(runDirOf(ws), "scheduler.heartbeat.json"));
 function post(port, body) {
   return fetch(`http://127.0.0.1:${port}/mcp`, {
@@ -293,6 +297,7 @@ try {
       stalledErr = e;
     }
     check("a stale heartbeat does not displace a live supervisor", stalledErr?.code === "supervisor-already-running", stalledErr?.message);
+    check("... and the message names the process and the file", stalledErr?.message.includes(`pid ${liveOwner.pid}`) && stalledErr.message.includes(supervisorLock), stalledErr?.message);
     fs.writeFileSync(supervisorLock, "{");
     let unreadableErr = null;
     try {
@@ -311,6 +316,76 @@ try {
         invalidErr = e;
       }
       check(`a structurally invalid supervisor lock fails closed (${JSON.stringify(invalid)})`, invalidErr?.code === "supervisor-already-running", invalidErr?.message);
+    }
+    // The number of a supervisor that was killed is another process's now, as after a container was started again.
+    {
+      const later = path.join(tmpRoot, "ws-reused-number"), left = path.join(runDirOf(later), "supervisor.lock.json");
+      fs.mkdirSync(runDirOf(later), { recursive: true });
+      /** Who gets the lock when `holder` left this record `secondsAgo`, and how long that takes. */
+      const take = async (holder, secondsAgo = 60) => {
+        writeJsonAtomic(left, holder);
+        const then = Date.now() / 1000 - secondsAgo;
+        fs.utimesSync(left, then, then);
+        const next = createSupervisor({ workspace: later, roles: [] });
+        const before = Date.now();
+        const refused = await next.start().then(() => null, (e) => e);
+        const seen = { refused, ms: Date.now() - before, record: readJson(left), taken: refused === null && readJson(left)?.instanceId === next.instanceId };
+        if (!refused) await next.stop();
+        return seen;
+      };
+      const here = place(), away = here.replace(os.hostname(), "another-host"), restarted = here.replace(/\d+\]$/, "1]");
+      const gone = spawnSync(process.execPath, ["-e", ""], { windowsHide: true }).pid;
+      const kept = (r, id = liveOwner.instanceId) => r.refused?.code === "supervisor-already-running" && r.record?.instanceId === id;
+      let r = await take({ ...liveOwner, birth: "another start", at: here });
+      check("a supervisor lock whose number another process has by now is taken over", r.taken, r.refused?.message);
+      check("... and the new record says who holds it and where", r.record?.pid === process.pid && r.record.birth === ownBirth() && r.record.at === here, JSON.stringify(r.record));
+      r = await take({ ...liveOwner, birth: "another start", at: restarted });
+      check("... also after the container was started again, under its old name", r.taken, r.refused?.message);
+      r = await take({ ...liveOwner, birth: "another start", at: undefined });
+      check("... also from a record that doesn't say where it was written", r.taken, r.refused?.message);
+      r = await take({ ...liveOwner, birth: "another start", at: away });
+      check("the lock of another container with a number in use here stays, and the message says when it can go",
+        kept(r) && r.refused.message.includes("on another computer or in another container that shares the folder, it is safe to delete " + left), r.refused?.message ?? "taken over");
+      if (process.platform === "linux") {
+        r = await take({ ...liveOwner, pid: 1, birth: processSnapshot().get(1)?.birth, at: here });
+        check("the lock of a living process 1 stays", kept(r), r.refused?.message ?? "taken over");
+      }
+      r = await take({ ...liveOwner, pid: gone, birth: "x", at: here }, 0);
+      check("a killed supervisor's lock is taken over at once in the same place", r.taken && r.ms < 3000, `${r.ms} ms, ${r.refused?.message}`);
+      r = await take({ ...liveOwner, pid: gone, birth: "x", at: away }, 0);
+      check("... and from elsewhere when its heartbeat was silent for five seconds", r.taken && r.ms >= 4000 && r.ms < 12000, `${r.ms} ms, ${r.refused?.message}`);
+      r = await take({ ...liveOwner, pid: gone, birth: "x", at: away }, 6);
+      check("... which it doesn't wait for when they are over already", r.taken && r.ms < 3000, `${r.ms} ms, ${r.refused?.message}`);
+      // Windows can't read a file for a moment while it is replaced: no reason to take the lock early.
+      const read = fs.readFileSync;
+      let reads = 0;
+      fs.readFileSync = (file, ...rest) => {
+        if (file === left && ++reads === 3) throw Object.assign(new Error("busy"), { code: "EPERM" });
+        return read(file, ...rest);
+      };
+      try { r = await take({ ...liveOwner, pid: gone, birth: "x", at: away }, 0); } finally { fs.readFileSync = read; }
+      check("a lock that can't be read for a moment isn't taken for one that was given back", reads > 3 && r.taken && r.ms >= 4000, `${reads} reads, ${r.ms} ms`);
+      // The same records, but somebody still writes the heartbeat: that supervisor lives, whatever its number says here.
+      for (const [whose, holder] of [["the same name", { pid: process.pid, birth: "another start", at: restarted }], ["another name", { pid: gone, birth: "x", at: away }], ["an older Dodd", { pid: gone, birth: undefined, at: undefined }]]) {
+        const beat = spawn(process.execPath, ["-e", "const [u, f, t] = process.argv.slice(1); import(u).then(({ updateLock }) => { console.log('on'); setInterval(() => updateLock(f, { ...JSON.parse(t), heartbeatAt: new Date().toISOString() }), 500); });", LOCKS, left, JSON.stringify({ ...liveOwner, ...holder })], { stdio: ["ignore", "pipe", "inherit"], windowsHide: true });
+        await new Promise((resolve) => beat.stdout.once("data", resolve));
+        r = await take({ ...liveOwner, ...holder }, 0);
+        check(`a supervisor whose heartbeat goes on keeps its lock (a container with ${whose})`, kept(r), r.refused?.message ?? "taken over");
+        await new Promise((resolve) => { beat.once("close", resolve); beat.kill(); });
+        fs.rmSync(left, { force: true });
+      }
+    }
+    {
+      // Two starts after a crash: while this one waits for a heartbeat, the other one takes the lock.
+      const both = path.join(tmpRoot, "ws-two-starts"), lock = path.join(runDirOf(both), "supervisor.lock.json");
+      const at = place()?.replace(os.hostname(), "another-host"), ended = spawnSync(process.execPath, ["-e", ""], { windowsHide: true }).pid;
+      const winner = { ...liveOwner, instanceId: "the-winner", startedAt: new Date().toISOString(), heartbeatAt: new Date().toISOString() };
+      writeJsonAtomic(lock, { ...liveOwner, pid: ended, birth: "x", at, startedAt: "2026-01-01T00:00:00.000Z" });
+      const other = spawn(process.execPath, ["-e", "const [u, f, t] = process.argv.slice(1); import(u).then(({ updateLock }) => setTimeout(() => updateLock(f, JSON.parse(t)), 1000));", LOCKS, lock, JSON.stringify(winner)], { stdio: "ignore", windowsHide: true });
+      const closed = new Promise((resolve) => other.once("close", resolve));
+      const refused = await createSupervisor({ workspace: both, roles: [] }).start().then(() => null, (e) => e);
+      await closed;
+      check("a start that lost against another one names the winner, not the holder that had ended", refused?.message.includes(`pid ${winner.pid}, since ${winner.startedAt}`), refused?.message);
     }
     writeJsonAtomic(supervisorLock, liveOwner);
 
@@ -344,6 +419,17 @@ try {
     check("crash loop ends in failed after the bounded number of attempts", web && r.web.crashes === FAST.maxFailures + 1 && r.web.consecutiveFailures === FAST.maxFailures + 1 && r.web.nextRestartAt === null, JSON.stringify(r.web));
     check("a refusal exit code is refused, not restarted", r.scheduler.state === "refused" && r.scheduler.refused.code === "jobs-not-paused" && r.scheduler.crashes === 0 && r.scheduler.restarts === 0, JSON.stringify(r.scheduler.refused));
     check("a failing role does not disturb MCP", r.mcp.state === "ready" && r.mcp.crashes === 0);
+    await sup.stop();
+  }
+
+  // 2g2. two roles that were given the same port: the refused one names both and the setting
+  {
+    const { workspace: ws } = newWorkspace();
+    const [port] = await ports(1);
+    const sup = await supervise({ workspace: ws, roles: [standinRole({ kind: "web", port, workspace: ws }), { ...standinRole({ kind: "mcp", port, workspace: ws }), deferred: true }] });
+    await sup.startRole("mcp");
+    const refused = Object.values(sup.status().roles).filter((r) => r.state === "refused").map((r) => r.refused);
+    check("two services on one port: the message names both and the setting", refused.length === 1 && refused[0].code === "port-in-use" && /\bweb\b/.test(refused[0].message) && /\bmcp\b/.test(refused[0].message) && /DODD_(MCP|DASHBOARD)_PORT/.test(refused[0].message), JSON.stringify(refused));
     await sup.stop();
   }
 

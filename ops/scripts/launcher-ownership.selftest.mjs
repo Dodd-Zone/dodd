@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { listenerPids, ownerFile, processSnapshot, registerDashboardOwner, sameProcess } from './lib/dashboard-ownership.mjs';
+import { alreadyRunning, backgroundFile, newRecord } from './lib/background.mjs';
+import { liveDashboardClaim, listenerPids, ownerFile, processSnapshot, registerDashboardOwner, sameProcess, unseenOwnerHint } from './lib/dashboard-ownership.mjs';
 import { freePort } from './lib/free-port.mjs';
 import { readJson, writeJsonAtomic } from '../../packages/core-lib/src/scheduler-lease.mjs';
 
@@ -68,6 +69,7 @@ async function cleanup(child) {
   }
   await until(() => !alive(child), 5000);
 }
+const alivePid = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 async function result(child) { await until(() => !alive(child)); return { status: child.exitCode, output: child.output }; }
 async function stop(ws, port, { ps1 = false } = {}) {
   const file = path.join(CORE, 'apps/control-plane/stop-running.mjs');
@@ -82,8 +84,8 @@ async function stop(ws, port, { ps1 = false } = {}) {
   });
 }
 function copyOwnership(root) {
-  for (const file of ['ops/scripts/lib/dashboard-ownership.mjs', 'packages/core-lib/src/scheduler-lease.mjs', 'packages/core-lib/src/locks.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs']) write(path.join(root, file), source(file));
-  for (const name of ['launch-port', 'next-project']) write(path.join(root, `ops/scripts/lib/${name}.mjs`), source(`ops/scripts/lib/${name}.mjs`));
+  for (const file of ['ops/scripts/lib/dashboard-ownership.mjs', 'packages/core-lib/src/scheduler-lease.mjs', 'packages/core-lib/src/locks.mjs', 'packages/core-lib/src/lock-owner.mjs', 'packages/core-lib/src/mask-secrets.mjs', 'packages/core-lib/src/token-shapes.mjs', 'packages/core-lib/src/mcp-bridge-env.mjs', 'packages/core-lib/src/child-process.mjs', 'packages/core-lib/src/program-paths.mjs', 'packages/core-lib/src/child-needs.mjs', 'packages/core-lib/src/module-roots.mjs', 'packages/core-lib/src/models.mjs', 'packages/core-lib/src/fs-atomic.mjs', 'packages/core-lib/src/write-whole.mjs']) write(path.join(root, file), source(file));
+  for (const name of ['launch-port', 'next-project', 'supervisor-roles/web-end']) write(path.join(root, `ops/scripts/lib/${name}.mjs`), source(`ops/scripts/lib/${name}.mjs`));
   for (const file of ['packages/core-lib/src/core-dist.mjs', 'ops/scripts/lib/doctor-artifact.mjs', 'ops/scripts/lib/release-artifact.mjs', 'ops/scripts/lib/native-repair.mjs']) write(path.join(root, file), source(file));
 }
 async function fixture(name) {
@@ -98,7 +100,11 @@ async function fixture(name) {
   write(path.join(core, 'ops/scripts/start-dashboard.mjs'), entry);
   write(path.join(core, 'ops/scripts/ensure-native.mjs'), 'console.log("fixture native preparation");');
   const listener = path.join(root, 'listener.mjs');
+  // It prints a made-up key in two pieces, as a stream may cut one.
   write(listener, `import fs from 'node:fs'; import net from 'node:net';
+    const key = ['gh', 'p_', 'aB3dE6gH9kLm4TqW'.repeat(3).slice(0, 36)].join('');
+    process.stderr.write('fixture says ' + key.slice(0, 20)); setTimeout(() => process.stderr.write(key.slice(20) + ' at /srv/x.mjs\\n'), 200);
+    if (process.env.DODD_FIXTURE_TALK) { process.stdout.on('error', () => {}); setInterval(() => process.stdout.write('one more line\\n'), 50); }
     const start = () => { if (process.env.DODD_FIXTURE_GATE && !fs.existsSync(process.env.DODD_FIXTURE_GATE)) return setTimeout(start, 25); net.createServer().listen(${port}, '127.0.0.1'); }; start();`);
   write(path.join(core, 'apps/control-plane/node_modules/next/dist/bin/next'), `require(${JSON.stringify(listener)});`);
   write(path.join(core, 'ops/scripts/lib/pnpm.mjs'), `import { spawnSync } from 'node:child_process';
@@ -131,6 +137,8 @@ try {
     check('first entry registers before listener startup', await until(() => !!readJson(ownerFile(fx.ws))), first.output);
     const receipt = readJson(ownerFile(fx.ws)); capture(first);
     const second = start(fx, 'direct', 'available', gateB);
+    const madeUp = ['gh', 'p_', 'aB3dE6gH9kLm4TqW'.repeat(3).slice(0, 36)].join('');
+    check('a direct start hides a key that the dashboard prints, and keeps the line', await until(() => /fixture says .*x\.mjs/.test(first.output)) && first.output.includes('fixture says <redacted> at /srv/x.mjs') && !first.output.includes(madeUp.slice(20)), first.output.replaceAll(madeUp, '<the key>'));
     check('contending entry reaches direct runtime', await until(() => second.output.includes('starting the dashboard directly') || !alive(second)), second.output);
     capture(second);
     check('contender does not overwrite valid live receipt', readJson(ownerFile(fx.ws))?.nonce === receipt.nonce);
@@ -157,6 +165,98 @@ try {
       const claim = registerDashboardOwner(fx.ws, fx.port);
       check(`${label} ownership is safely replaced`, claim.claimed && readJson(ownerFile(fx.ws))?.owner.pid === process.pid);
       claim();
+    }
+    {
+      // A claim whose number answers. Each listing is made up; the last one stands for all later ones.
+      const other = launch(['-e', 'setInterval(() => {}, 1000)']), pid = other.pid, holder = { pid, birth: 'b1', born: 1 };
+      check('a program stands for the owner', await until(() => processSnapshot().has(pid)));
+      const none = () => new Map([[process.pid, selfRow]]), has = (row) => () => none().set(pid, { pid, ...row });
+      const fails = () => { throw new Error('no listing'); };
+      const same = has({ birth: 'b1', born: 1 }), later = has({ birth: 'b2', born: 2 }), unread = has({ birth: null, born: null });
+      const asked = (...each) => { let n = 0; return { snapshot: () => each[Math.min(n++, each.length - 1)]() }; };
+      const claimOf = (owner, port = fx.port) => writeJsonAtomic(ownerFile(fx.ws), { ...receipt, port, owner });
+      for (const [name, ...each] of [['is listed', same], ['only the second listing has', none, same], ['is in no listing', none], ['has no birth in any listing', unread],
+        ['cannot be listed', fails], ['cannot be listed again', none, fails], ['has a birth only in the second listing', unread, same]]) {
+        claimOf(holder);
+        check(`a living owner that ${name} keeps its claim`, liveDashboardClaim(fx.ws, asked(...each))?.owner.pid === pid);
+        const release = registerDashboardOwner(fx.ws, fx.port, asked(none, ...each)); release();
+        check(`...and no new start takes it over (${name})`, !release.claimed && readJson(ownerFile(fx.ws))?.owner.pid === pid);
+      }
+      for (const [name, first] of [['does not have', none], ['has without a birth', unread]]) {
+        claimOf(holder);
+        check(`a dead owner's number that went to a new program, which the first listing ${name}: no claim`, liveDashboardClaim(fx.ws, asked(first, later)) === null);
+        const release = registerDashboardOwner(fx.ws, fx.port, asked(none, first, later));
+        check(`...and a new start takes it over (${name})`, release.claimed === true, release.reason); release();
+      }
+      const SAFE = 'when no dashboard of this workspace runs any more, on this computer or in another container or computer that shares the folder.';
+      const names = (text, ws = fx.ws) => text.includes(`\nDodd can't tell if that dashboard still runs. It is safe to delete ${ownerFile(ws)} ${SAFE}`), silent = (text) => !/dashboard-owner|delete/.test(text);
+      claimOf(holder);
+      check('words: a launcher that is seen gets none', unseenOwnerHint(fx.ws, asked(same)) === '');
+      for (const [name, listing] of [['is in no listing', none], ['has no birth', unread], ['cannot be listed', fails]]) check(`words: a launcher that ${name}: the file, and when it is safe to delete it`, names(unseenOwnerHint(fx.ws, asked(listing))));
+      check('words: a dead launcher gets none, there is no refusal', unseenOwnerHint(fx.ws, asked(later)) === '');
+      {
+        // The real messages of dodd start and dodd stop. Seen: the program above. Not seen (Linux): a thread's number, as after a container was started again.
+        const thread = process.platform === 'linux' && fs.readdirSync('/proc/self/task').map(Number).find((t) => t !== process.pid);
+        const seen = processSnapshot().get(pid), elsewhere = await freePort();
+        const said = async (ws, port) => { let text = ''; const tell = (line) => { text += `${line}\n`; }; const code = await alreadyRunning(ws, port, { graceMs: 0, say: tell, warn: tell }); return { code, text }; };
+        const doddStop = async (ws) => { const child = launch([path.join(CORE, 'ops/scripts/dodd.mjs'), 'stop', '--port', String(fx.port), '--ws', ws, '--core', CORE]); await until(() => child.closed, 60000); return { code: child.exitCode, text: child.output }; };
+        await Promise.all([['seen', seen, silent], ...(thread ? [['not seen', { ...seen, pid: thread }, names]] : [])].flatMap(([who, owner, right]) => [['the same port', fx.port, /already starting/, /still starting its dashboard/, 2], ['another port', elsewhere, /another port/, /runs on port/, 0]].map(async ([where, port, starts, stops, stopCode]) => {
+          const ws = path.join(fx.root, `words ${who} ${where}`);
+          write(path.join(ws, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: personal\n');
+          fs.mkdirSync(path.join(ws, 'content'));
+          writeJsonAtomic(ownerFile(ws), { ...receipt, workspace: ws, port, owner });
+          const a = await said(ws, fx.port), b = await doddStop(ws);
+          check(`words: dodd start, launcher ${who}, ${where}`, a.code === 2 && starts.test(a.text) && right(a.text, ws), a.text);
+          check(`words: dodd stop, launcher ${who}, ${where}`, b.code === stopCode && stops.test(b.text) && right(b.text, ws), b.text);
+          check(`words: the claim is still there (${who}, ${where})`, readJson(ownerFile(ws))?.owner.pid === owner.pid);
+          if (who !== 'not seen') return;
+          write(backgroundFile(ws), JSON.stringify(newRecord({ ws, port, strategy: 'standard', runner: selfRow, nonce: 'n' })));
+          const c = await said(ws, fx.port);
+          check(`words: dodd start beside a background start that is seen names no file (${where})`, c.code === 2 && silent(c.text), c.text);
+        })));
+      }
+      if (process.platform === 'linux') {
+        const read = fs.readFileSync, owner = processSnapshot().get(pid), stat = read(`/proc/${pid}/stat`, 'utf8');
+        const upToBirth = stat.slice(0, stat.indexOf(` ${owner.born} `) + String(owner.born).length); // its last digit is missing
+        for (const [how, text] of [['is empty', ''], ['ends before the birth', stat.slice(0, stat.lastIndexOf(')') + 6)], ['ends within the birth', upToBirth]]) {
+          claimOf(owner);
+          let kept, release;
+          fs.readFileSync = (f, ...rest) => (f === `/proc/${pid}/stat` ? text : read(f, ...rest));
+          try { kept = liveDashboardClaim(fx.ws); release = registerDashboardOwner(fx.ws, fx.port); } finally { fs.readFileSync = read; }
+          release();
+          check(`a living owner whose process record ${how} keeps its claim`, kept?.owner.pid === pid && !release.claimed);
+        }
+        // The computer was cut off and started again; this program's own thread stands for the one that has the number now.
+        const thread = fs.readdirSync('/proc/self/task').map(Number).find((t) => t !== process.pid);
+        const [boot, ticks] = selfRow.birth.split(':');
+        const before = { pid: thread, birth: `00000000-0000-4000-8000-000000000000:${ticks}`, born: selfRow.born };
+        const start0 = (port) => alreadyRunning(fx.ws, port, { graceMs: 0, say: () => {}, warn: () => {} });
+        const elsewhere = await freePort();
+        claimOf(before);
+        check('the owner is from before the last start and a thread has its number: no claim', liveDashboardClaim(fx.ws) === null);
+        check('...and dodd start goes on', await start0(fx.port) === null);
+        claimOf(before, elsewhere);
+        check('...also when it ran on another port', await start0(fx.port) === null);
+        const again = start(fx); await ready(fx, again);
+        check('...and the launcher itself takes the claim over', readJson(ownerFile(fx.ws))?.owner.pid === again.pid, again.output);
+        r = await stop(fx.ws, fx.port); check('...and can be stopped', r.status === 0, r.output);
+        claimOf({ ...before, birth: `${boot}:${ticks}` });
+        check('a thread has the number, but the owner is from this start and can live in a container: the claim stays', liveDashboardClaim(fx.ws)?.owner.pid === thread);
+        check('...and dodd start refuses', await start0(fx.port) === 2);
+        // A killed owner that its parent never asks for (as in a container whose first program doesn't): the shell became a sleep.
+        const parent = spawn('sh', ['-c', 'sleep 1 & echo $!; exec sleep 60'], { stdio: ['ignore', 'pipe', 'ignore'] }); children.push(parent);
+        parent.output = ''; parent.stdout.on('data', (data) => { parent.output += data; });
+        await until(() => /\d+/.test(parent.output));
+        const ended = Number(parent.output), living = processSnapshot().get(ended);
+        claimOf(living);
+        check('a living owner keeps its claim', liveDashboardClaim(fx.ws)?.owner.pid === ended);
+        check('an owner that ended and that nobody asked for: it still answers, but has no claim', await until(() => !processSnapshot().get(ended)) && alivePid(ended) && liveDashboardClaim(fx.ws) === null);
+        check('...and dodd start goes on', await start0(fx.port) === null);
+        parent.kill('SIGKILL');
+      }
+      await cleanup(other);
+      claimOf(holder);
+      check('the owner has ended after the listing: no claim', liveDashboardClaim(fx.ws, asked(same)) === null);
     }
     write(ownerFile(fx.ws), '{');
     const partial = registerDashboardOwner(fx.ws, fx.port); partial();
@@ -195,6 +295,17 @@ try {
     try { for (; lookups < 100; lookups += 1) listenerPids(port); } catch { /* counted */ }
     check('a listener that closes during the look is no error', lookups === 100, `failed at look ${lookups + 1}`);
     await cleanup(closing);
+  }
+
+  {
+    const fx = await fixture('nobody-reads');
+    const child = launch([fx.entry, '--port', String(fx.port)], { DODD_HOME: fx.ws, DODD_SUPERVISOR: '0', DODD_FIXTURE_TALK: '1' });
+    await ready(fx, child);
+    child.stdout.destroy(); child.stderr.destroy();
+    await sleep(1500);
+    check('a direct start goes on when nobody reads its output any more', alive(child) && await listening(fx.port), `exit ${child.exitCode ?? child.signalCode}`);
+    const r = await stop(fx.ws, fx.port);
+    check('...and can still be stopped', r.status === 0 && await until(() => !alive(child)), r.output);
   }
 
   {

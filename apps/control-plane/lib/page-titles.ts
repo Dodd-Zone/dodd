@@ -33,6 +33,7 @@ export const PAGE_TITLES: Readonly<Record<string, string>> = {
   "/sessions": "Activity · Sessions",
   "/activity": "Activity · Feed",
   "/system": "System · Jobs",
+  "/update-check": "Update check",
 };
 
 /** The title of a missing page, and of a missing pack page, roadmap, mission, project or task. */

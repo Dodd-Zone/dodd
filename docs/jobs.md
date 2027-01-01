@@ -18,10 +18,8 @@ System > Jobs shows all of them, switches them on and off, and has **Run now**. 
 | `proposals-intake` | node | on | daily 07:35 | Collects ideas for Dodd from session logs |
 | `maintenance-review` | node | on | monthly, 1st, 09:30 | Lists what is stale; only reads |
 | `dodd-improve-weekly` | claude | off | weekly 10:00 | Reads session logs, proposes lessons and changes ([settings](configuration.md#agent-settings-for-dodd-improve)) |
-| `scratch-sweep` | node | off | daily 04:40 | Deletes old folders under `<temp>/dodd-scratch` |
-| `council-queue-reporter` | node | off | every minute | For the maintainers of Dodd: reports reviews to the merge queue ([shipping.md](shipping.md#landing-merge-queue)). Leave it off without the review app and its rule on GitHub |
 
-Packs bring more.
+Packs bring more. Two jobs that only the maintainers of Dodd need are in no list until you switch them on ([shipping.md](shipping.md#what-only-maintainers-need)).
 
 ## config.yaml
 
@@ -40,7 +38,7 @@ timezone: Europe/London
 runner: node
 model: none                  # always none for node
 exec:
-  command: node
+  command: node                # a name comes from PATH; a program in the start folder: ./name
   args: ["send-digest.mjs"]
   base: job                  # start in this folder; code = the core's folder (default)
 outputs: [.dodd/cache/inbox-digest/last-run.json]
@@ -88,6 +86,7 @@ The first example runs as it stands once `send-digest.mjs` lies beside it. The s
 | `ingestsExternalContent: true` | It reads text from outside. Then Bash and writing without a path are refused. `trustedFixedPrompt` lifts this check: don't set it on such a job |
 | `trustedFixedPrompt: true` | Claude runs without any permission check, so `allowedTools` no longer limits it. Only for a fixed prompt that takes no outside text |
 | `managedBy` | `jobs`, or this scheduler will not run it |
+| `audience: maintainer` | Only for people who develop Dodd: in no list while it is off and `dodd.config.yaml` has no entry for it under `jobs`. It changes nothing else |
 | `enabled` | Only the default. Your switch is `jobs.<name>.enabled` in `dodd.config.yaml` |
 
 You can change `cron`, `timezone`, `category` and `group` of any job in [dodd.config.yaml](configuration.md) without touching its definition.
@@ -111,6 +110,26 @@ run **degraded**, even when it ended well. `DODD_CLAUDE_BIN` names another progr
 
 **Node:** the script gets `DODD_WORKSPACE_ROOT`, `DODD_CORE_ROOT`, `DODD_JOB_NAME`, `DODD_JOB_DIR`, `DODD_MODULE` and `DODD_MODULE_CONFIG` (JSON). It must read `.env`
 itself. Exit code 0 is success.
+
+### What a job gets from the environment
+
+A job of either kind gets the variables that Dodd was started with, except secrets that it does not name. A secret is known by its name (`..._TOKEN`, `..._KEY`, `..._PASSWORD`,
+`..._WEBHOOK_URL`, `DATABASE_URL` and the like), by a login inside an address, or because another module declares it. Upper and lower case count the same.
+
+These secrets come through:
+
+- **What the module declares** in `requires.secrets` of its `dodd.module.yaml`.
+- **What the module's files name.** A name in a script, a prompt or the job's settings counts as declared, so an older module works unchanged. So do the files that a pack
+  shares between its modules, and a script outside the module that the job starts or loads, or that the module's settings name. Another module's folder counts only when this one uses it.
+  A skill, agent or command that a prompt names brings the names in its own files. A README, a changelog and an `.env.example` of the pack don't count: they list the keys of all its modules.
+- **What the job's program needs.** A Claude job gets `ANTHROPIC_*` and `CLAUDE_*` (with Amazon Bedrock or Microsoft Foundry on, that cloud's sign-in too), a Codex job `OPENAI_*` and `CODEX_*`, and both what their own settings name, such as
+  `${SERVER_TOKEN}` in `.mcp.json`. A script gets the same for each program it calls (`claude`, `codex`, `npm`, `git`, `gh`), and for the usual packages of Anthropic, OpenAI,
+  Google, AWS and Cloudflare, which read their key themselves.
+- **What you list** under `jobs.<job>.secrets` in `dodd.config.yaml`: for the rare script that reads a name which stands nowhere in its module.
+
+**A job misses a key after an update?** Look into the run's log: it says by name, never by value, what was kept back and where to add it. If Dodd could not read a place that can name a
+secret, such as a damaged `dodd.config.yaml`, the job gets the other names too, and the log says so. The dashboard and the scheduler get what any installed module names: after you
+installed a module that needs another key, close Dodd and start it again.
 
 One job runs at a time (`.dodd/jobs/jobs.lock`). The lock of a process that is gone is free at once; one that still runs keeps it for an hour, or for its
 `timeoutMin` and ten minutes when that is longer. At its time limit, the job and what it started are ended.

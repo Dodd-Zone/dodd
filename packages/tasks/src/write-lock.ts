@@ -1,14 +1,26 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { againWhenChanged, FileChangedError } from "@dodd/core-lib/fs-atomic";
 import { loadSqlite } from "@dodd/core-lib/scheduler-lease";
 
 type Scope = "decision" | "task" | "feedback" | "session log";
 
-/** Only lock acquisition contention is retryable, not arbitrary write errors. */
+/** Another writer is at work: Dodd's own (the lock), or a program that saves the same file all the time. Nothing was
+ *  written, and the same call can be made again. Not for arbitrary write errors. */
 export class StoreBusyError extends Error {
   readonly errcode = 5;
-  constructor(scope: Scope) {
-    super(`Another ${scope} write is in progress; try again.`);
+  constructor(scope: Scope, message = `Another ${scope} write is in progress; try again.`) {
+    super(message);
+  }
+}
+
+/** Runs a read-change-write, again when an editor saved the file in between. */
+export function overSaves<T>(scope: Scope, run: () => T): T {
+  try {
+    return againWhenChanged(run);
+  } catch (error) {
+    if (error instanceof FileChangedError) throw new StoreBusyError(scope, error.message);
+    throw error;
   }
 }
 

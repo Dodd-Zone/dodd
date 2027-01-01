@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { setJobEnabledByName } from "@/lib/jobs";
+import { maskSecrets } from "@/lib/mask-secrets.mjs";
 
 // POST /api/jobs/[name]/enabled  body { enabled: boolean | null }
 // Enable/disable the job's local scheduling; null clears the override (config default). A body that can't
@@ -15,6 +16,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ name: s
     const result = setJobEnabledByName(name, enabled);
     return NextResponse.json(result);
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+    return NextResponse.json({ error: maskSecrets((e as Error).message) }, { status: 400 });
   }
 }

@@ -9,6 +9,10 @@
 // adds nothing: the item keeps its status and wording and intake counts a mention. The
 // same idea from another source is a separate item with a possible-duplicate hint.
 //
+// At most maxNewProposalsPerWeek new ideas are offered in any 7 days, as for lesson candidates
+// (queue-state.mjs, admit). The others are held back (status "deferred") until a place is free;
+// none is dropped, and whoever makes one is told (heldBackLines, newIdeasHeldBack).
+//
 // Decisions (Review in the dashboard, proposals.mjs): a core proposal opens an issue on the
 // core repo (after the leak scan of its text: refused on a work install, a warning to
 // confirm elsewhere), a local one becomes a task, a knowledge one goes to the lesson
@@ -24,7 +28,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { stateDirOf } from "./names.mjs";
 import { extractImprovements, intakeProblems, listLogs, parseLog } from "./logs.mjs";
-import { beginIdentityIntake, draftDigest, readQueueState, sourceCandidate, withQueueLock } from "./queue-state.mjs";
+import { localDate } from "../../core-lib/src/local-date.mjs";
+import { INTAKE_MAX_NEW_PER_WEEK, INTAKE_WINDOW_DAYS, admit, beginIdentityIntake, draftDigest, heldOrder, placesFrom, readQueueState, sourceCandidate, titleKey, unchangedFirst, withQueueLock } from "./queue-state.mjs";
 import { addCandidate, listReports, listSessionReports } from "./queue.mjs";
 import { listSessionFolders } from "./session-roots.mjs";
 import { NOTE_MAX, keepChangesAsked, ownerNote, putChangesAsked, takenBy } from "./owner-notes.mjs";
@@ -71,9 +76,6 @@ export function ideaKey(title) {
 }
 const STOP = new Set(["the", "and", "for", "with", "into", "from", "that", "this", "should", "could", "would", "add", "make", "use", "new"]);
 
-/** A title with case, punctuation and spacing removed: the same title written twice is one idea. */
-const titleKey = (title) => String(title ?? "").normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-
 /** Items one intake run has already matched or added, so one source's drafts each claim a different item. */
 const CLAIMED = Symbol("claimed this run");
 
@@ -84,7 +86,7 @@ const CLAIMED = Symbol("claimed this run");
  * draft is "seen"; an edited one is a "mention" (counted, nothing written: an edit is not another session).
  * Each item answers for one draft per run: a source with two ideas under the same title keeps two items.
  */
-function push(q, { cid, source, draft }) {
+function push(q, { cid, source, draft, now }) {
   const claimed = (q[CLAIMED] ??= new Set());
   const title = titleKey(draft.title);
   const known = title ? q.items.filter((i) => !claimed.has(i) && i.source?.kind === source.kind && i.source?.path === source.path && titleKey(i.draft?.title) === title) : [];
@@ -96,17 +98,8 @@ function push(q, { cid, source, draft }) {
     return exact ? "seen" : "mention";
   }
   // Every same-title item of this source is claimed by now, so a new draft here is a twin, not a
-  // revision: keep sourceCandidate from marking an unrelated (maybe decided) idea as superseded.
-  const sameTitle = q.items.filter((i) => i.source?.kind === source.kind && i.source?.path === source.path && i.draft?.title === draft.title).at(-1);
-  const priorSupersededBy = sameTitle?.supersededBy;
-  const incoming = sourceCandidate(q, { source, draft });
-  if (incoming.item?.revises) {
-    if (sameTitle && sameTitle.supersededBy === incoming.cid) {
-      if (priorSupersededBy === undefined) delete sameTitle.supersededBy;
-      else sameTitle.supersededBy = priorSupersededBy;
-    }
-    delete incoming.item.revises;
-  }
+  // revision: with every item taken, sourceCandidate marks no unrelated (maybe decided) idea as superseded.
+  const incoming = sourceCandidate(q, { source, draft, status: "deferred", now, taken: new Set(q.items) });
   if (incoming.existing) {
     claimed.add(incoming.existing);
     return "seen";
@@ -156,15 +149,58 @@ function listSessionDirsWithoutLog(ws) {
     .map((s) => ({ file: path.join(s.abs, "summary.md"), rel: `${s.rel}/summary.md`, mission: s.parent.slug, session: s.name }));
 }
 
+/** The limit in force: what the caller passes, else what the last intake run recorded, else the default. */
+const limitOf = (q, given) => given ?? q.intake?.maxNewPerWeek ?? INTAKE_MAX_NEW_PER_WEEK;
+
+const offer = (item, now) => Object.assign(item, { status: "pending", admittedAt: new Date(now).toISOString() });
+
+const limitWords = (max) => `over this week's limit (${max} new in any ${INTAKE_WINDOW_DAYS} days)`;
+const untilWords = (at) => (Number.isFinite(at) ? `until ${localDate(new Date(at))} at the earliest` : "until the limit is raised (maxNewProposalsPerWeek is 0)");
+
+/** The held back ideas in the order they are offered, each with `until`: when it gets a place at the earliest, in words. */
+export function heldProposals(q, { now = Date.now(), maxNewPerWeek } = {}) {
+  const held = heldOrder(q.items), from = placesFrom(q.items, held.length, { now, max: limitOf(q, maxNewPerWeek) });
+  return held.map((item, i) => ({ item, until: untilWords(from[i]) }));
+}
+
+/** What to tell whoever ran the intake: one line for each idea of that run that wasn't offered. */
+export const heldBackLines = (counts) =>
+  counts.heldNew.map((h) => `not offered yet, ${limitWords(counts.maxNewPerWeek)}: "${h.title}". It is held back ${h.until}. Offer it now with: proposals.mjs admit ${h.cid}`);
+
+/**
+ * What to tell an agent whose log (`rel`, under content/) was just written: how many of its ideas the
+ * intake will hold back, why and until when. null: none. Ideas in logs the intake hasn't read yet aren't counted.
+ */
+export function newIdeasHeldBack(ws, rel, parsed, { now = Date.now() } = {}) {
+  const q = readProposals(ws), max = limitOf(q);
+  const known = new Set(q.items.filter((i) => i.source.path === rel).map((i) => titleKey(i.draft.title)));
+  const fresh = extractImprovements(parsed).filter((c) => !known.has(titleKey(c.draft.title)));
+  const ahead = heldOrder(q.items).length;
+  const late = placesFrom(q.items, ahead + fresh.length, { now, max }).slice(ahead).filter((at) => at > now);
+  if (!late.length) return null;
+  return `${late.length} of the ${fresh.length} new improvement-candidates in this log ${late.length === 1 ? "is" : "are"} ${limitWords(max)}: held back, not lost, ${untilWords(late[0])}. Don't write ${late.length === 1 ? "it" : "them"} again; tell the user`;
+}
+
+/** Offer one held back idea now, over the weekly limit (the owner's override). It counts in the window. */
+export function admitProposal(ws, cid, { now = Date.now() } = {}) {
+  return mutate(ws, (q) => {
+    const item = find(q, cid);
+    if (item.status !== "deferred") throw new Error(`proposal ${cid} is already ${item.status}`);
+    return offer(item, now);
+  });
+}
+
 /**
  * Read new improvement-candidates from logs and reports into the queue. `backfill` also
  * reads the prose bullets of every summary, once (it records that it ran). `openIssues`
- * (titles of open proposal issues, best effort) marks ideas already proposed.
+ * (titles of open proposal issues, best effort) marks ideas already proposed. New ideas over
+ * the weekly limit are held back: `held` counts all of them, `heldNew` names those of this run.
  */
-export function runProposalsIntake(ws, { backfill = false, openIssues = null } = {}) {
-  const counts = { read: 0, added: 0, mentions: 0, fromSummaries: 0, errors: [] };
+export function runProposalsIntake(ws, { backfill = false, openIssues = null, now = Date.now(), maxNewPerWeek: given } = {}) {
+  const counts = { read: 0, added: 0, mentions: 0, fromSummaries: 0, offered: 0, held: 0, heldNew: [], maxNewPerWeek: 0, errors: [] };
   const issueKeys = new Map((openIssues ?? []).map((i) => [ideaKey(i.title), i]));
   mutate(ws, (q) => {
+    const maxNewPerWeek = limitOf(q, given), before = new Set(q.items.map((i) => i.cid));
     beginIdentityIntake(q);
     // Oldest first, so an idea keeps the wording of the session that first raised it.
     const sources = [
@@ -188,13 +224,9 @@ export function runProposalsIntake(ws, { backfill = false, openIssues = null } =
       const errors = intakeProblems(parsed, "proposal");
       for (const error of errors) counts.errors.push({ path: src.rel, error });
       const date = String(parsed.frontmatter.date ?? "").slice(0, 10) || null;
-      // Unchanged drafts claim their own items first, so a new or edited draft placed above an
-      // unchanged one under the same title never takes its item (and is never lost as a mention).
-      const improvements = extractImprovements(parsed);
-      const unchanged = new Set(q.items.filter((i) => i.source?.kind === src.kind && i.source?.path === src.rel).map((i) => draftDigest(i.draft)));
-      const isUnchanged = (c) => unchanged.has(draftDigest(c.draft));
-      for (const c of [...improvements.filter(isUnchanged), ...improvements.filter((c) => !isUnchanged(c))]) {
-        const r = push(q, { cid: `${src.kind}:${src.rel}#${c.key}`, source: { kind: src.kind, path: src.rel, session: src.session ?? null, date }, draft: c.draft });
+      const source = { kind: src.kind, path: src.rel, session: src.session ?? null, date };
+      for (const c of unchangedFirst(q, source, extractImprovements(parsed))) {
+        const r = push(q, { cid: `${src.kind}:${src.rel}#${c.key}`, source, draft: c.draft, now });
         if (r === "added") counts.added++;
         if (r === "mention") counts.mentions++;
       }
@@ -215,14 +247,22 @@ export function runProposalsIntake(ws, { backfill = false, openIssues = null } =
           continue;
         }
         const date = /^date:\s*['"]?(\d{4}-\d{2}-\d{2})/m.exec(text)?.[1] ?? s.session?.slice(0, 10) ?? null;
-        summaryImprovements(text).forEach((b, i) => {
-          const r = push(q, { cid: `summary:${s.rel}#${i}`, source: { kind: "summary", path: s.rel, session: s.session ?? null, date }, draft: { ...b, layer: "unsure", evidence: [] } });
+        const source = { kind: "summary", path: s.rel, session: s.session ?? null, date };
+        // An earlier run that failed part-way may have read this summary already.
+        const ideas = summaryImprovements(text).map((b, i) => ({ key: i, draft: { ...b, layer: "unsure", evidence: [] } }));
+        for (const c of unchangedFirst(q, source, ideas)) {
+          const r = push(q, { cid: `summary:${s.rel}#${c.key}`, source, draft: c.draft, now });
           if (r === "added") counts.added++, counts.fromSummaries++;
           if (r === "mention") counts.mentions++;
-        });
+        }
       }
       if (!failed) q.backfilled = new Date().toISOString();
     }
+    const offered = admit(q.items, { now, max: maxNewPerWeek });
+    for (const item of offered) offer(item, now);
+    const held = heldProposals(q, { now, maxNewPerWeek });
+    const heldNew = held.filter((h) => !before.has(h.item.cid)).map((h) => ({ cid: h.item.cid, title: h.item.draft.title, until: h.until }));
+    Object.assign(counts, { offered: offered.length, held: held.length, heldNew, maxNewPerWeek });
     const lookup = { ...(openIssues?.lookup ?? { status: openIssues ? "ok" : "skipped", at: new Date().toISOString() }) };
     lookup.lastSuccessAt = lookup.status === "ok" ? lookup.at : q.issueLookup?.lastSuccessAt;
     q.issueLookup = lookup;
@@ -235,7 +275,7 @@ export function runProposalsIntake(ws, { backfill = false, openIssues = null } =
       if (hit) item.openIssue = hit.url ?? `#${hit.number}`;
       else delete item.openIssue;
     }
-    q.intake = { at: new Date().toISOString(), errors: counts.errors };
+    q.intake = { at: new Date().toISOString(), errors: counts.errors, maxNewPerWeek };
   });
   return counts;
 }

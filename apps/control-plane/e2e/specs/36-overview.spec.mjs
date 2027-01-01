@@ -478,7 +478,7 @@ flow("overview.new", desktop, async ({ page, go, shot }) => {
   const marked = page.locator(".dodd-overview-new");
   assert.equal(await marked.count(), 0, "on the first visit nothing is new");
   await eventually(async () => assert.ok(await page.evaluate(() => localStorage.getItem("dodd.overview.seen"))));
-  const when = new Date(), log = at("full", ".dodd", "activity", `${when.toISOString().slice(0, 7)}.jsonl`), before = fs.readFileSync(log);
+  const when = new Date(), log = at("full", ".dodd", "activity", `${when.toISOString().slice(0, 7)}.jsonl`), before = fs.existsSync(log) ? fs.readFileSync(log) : null;
   fs.appendFileSync(log, `${JSON.stringify({ at: when.toISOString(), actor: "claude", via: "mcp", kind: "roadmap.step", ref: "payments#core", title: "Fresh step", detail: "doing -> done", href: "/roadmaps/payments#stream-core" })}\n`);
   try {
     await marked.filter({ hasText: "Fresh step" }).waitFor();
@@ -496,7 +496,8 @@ flow("overview.new", desktop, async ({ page, go, shot }) => {
     await settle(page);
     assert.equal(await marked.count(), 0, "after 10 minutes it is no longer new");
   } finally {
-    fs.writeFileSync(log, before);
+    if (before) fs.writeFileSync(log, before);
+    else fs.rmSync(log, { force: true });
   }
 });
 
@@ -504,5 +505,68 @@ flow("overview.old-addresses", desktop, async ({ page, go }) => {
   for (const [from, to] of [["/today", "/"], ["/?task=T-0070", "/tasks?task=T-0070"], ["/today?task=T-0070", "/tasks?task=T-0070"], ["/?question=Q-overview0", "/review?item=question:Q-overview0"]]) {
     await go(`${base.full}${from}`);
     await eventually(async () => { const url = new URL(page.url()); assert.equal(decodeURIComponent(url.pathname + url.search), to, from); });
+  }
+});
+
+// A new workspace: three steps, each marked done by itself, and none of them any more with the first content.
+flow("overview.first-steps", { server: "empty" }, async ({ page, phone, go }) => {
+  const name = `new-${phone ? "phone" : "desktop"}`, home = path.join(root, `${name}-homes`), agents = path.join(home, "claude", ".claude.json");
+  const own = { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, "claude"), CODEX_HOME: path.join(home, "codex"), AGY_HOME: path.join(home, "agy"), ANTIGRAVITY_HOME: path.join(home, "agy") };
+  for (const dir of Object.values(own)) fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(at(name, "content", "missions", "general"), { recursive: true });
+  fs.mkdirSync(at(name, ".dodd"));
+  fs.writeFileSync(at(name, "content", "missions", "general", "README.md"), "# General\n");
+  fs.writeFileSync(at(name, "dodd.config.yaml"), "moduleRoots: []\n");
+  const server = await startDashboard({ app: APP, env: dashboardEnv({ home: at(name), dist: ".next-e2e", extra: { DODD_WIDGET: "0", ...own } }) });
+  const start = page.getByRole("region", { name: "First steps" });
+  const states = () => start.getByRole("listitem").evaluateAll((all) => all.map((li) => li.querySelector(".dodd-status").textContent));
+  const picture = (what) => process.env.DODD_E2E_PICTURE && page.screenshot({ path: path.join(process.env.DODD_E2E_PICTURE, `${what}-${phone ? 390 : 1440}.png`) });
+  try {
+    await go(`${server.base}/`);
+    await start.waitFor();
+    assert.deepEqual(await states(), ["To do", "To do", "To do"]);
+    assert.match(await start.innerText(), /sync claude-code[\s\S]*Add my project at <folder> to Dodd/);
+    await expectAccessible(page);
+    await expectNotClipped(page, { scope: ".dodd-overview" });
+    if (phone) await expectTargets(page, { scope: ".dodd-overview [data-part='start']" });
+    else {
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 900 });
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, `nothing runs out at ${width}px`);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+    await picture("empty");
+
+    // With the keyboard: the command, its button, the next step.
+    await start.getByRole("button", { name: "Copy Command" }).focus();
+    const focusedText = () => page.evaluate(() => document.activeElement.textContent.trim());
+    await page.keyboard.press("Tab");
+    if (await focusedText() !== "Add project") await page.keyboard.press("Tab"); // code that scrolls is a stop of its own
+    assert.equal(await focusedText(), "Add project");
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Add project" });
+    await dialog.getByRole("textbox", { name: /^Name/ }).fill("Sample ledger");
+    await dialog.getByRole("button", { name: "Add project", exact: true }).press("Enter");
+    await dialog.waitFor({ state: "detached" });
+    await eventually(async () => assert.deepEqual(await states(), ["To do", "Done", "To do"]));
+    assert.match(await start.innerText(), /Make a task in Dodd for what I want to do next in Sample ledger\./);
+    await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement.getAttribute("aria-label")), "First steps", "the focus is not lost with the button"));
+    await picture("half");
+
+    const { port } = new URL(server.base);
+    fs.writeFileSync(agents, JSON.stringify({ mcpServers: { dodd: { type: "http", url: `http://127.0.0.1:${Number(port) + 2}/mcp/claude-code` } } }));
+    await go(`${server.base}/`);
+    await eventually(async () => assert.deepEqual(await states(), ["Done", "Done", "To do"]));
+    await expectAccessible(page);
+
+    // The first task, written by the agent: the open page follows by itself.
+    fs.writeFileSync(at(name, "content", "tasks", "T-0001-first.md"), "---\nid: T-0001\nkey: SL-1\ntitle: The first one\nstatus: todo\nproject: SL\n---\n");
+    await start.waitFor({ state: "detached" });
+    // Never in a workspace with content.
+    await open(page, go);
+    assert.equal(await start.count(), 0);
+  } finally {
+    server.stop();
   }
 });

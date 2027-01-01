@@ -9,9 +9,9 @@
 // ops/scripts/proposals.mjs intake --backfill.
 
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "../../../../packages/core-lib/src/child-process.mjs";
 import { fileURLToPath } from "node:url";
-import { findWorkspace, openProposalIssues, readProposals, repoFromRemote, runProposalsIntake } from "../../../../packages/lessons/src/index.mjs";
+import { findWorkspace, heldBackLines, openProposalIssues, readProposals, repoFromRemote, runProposalsIntake } from "../../../../packages/lessons/src/index.mjs";
 import { runGh } from "../../../../ops/scripts/lib/gh.mjs";
 
 const CORE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
@@ -36,9 +36,11 @@ if (!repo) {
   }
 }
 
-const c = runProposalsIntake(ws, { openIssues: openProposalIssues(repo, runGh) });
+const whole = (v, fallback) => (Number.isInteger(v) && v >= 0 ? v : fallback);
+const c = runProposalsIntake(ws, { openIssues: openProposalIssues(repo, runGh), maxNewPerWeek: whole(config.maxNewProposalsPerWeek, 5) });
 const pending = readProposals(ws).items.filter((i) => i.status === "pending").length;
-console.log(`proposals-intake: read ${c.read} log(s)/report(s); +${c.added} idea(s), +${c.mentions} mention(s) of known ones. Queue: ${pending} pending.`);
+console.log(`proposals-intake: read ${c.read} log(s)/report(s); +${c.added} idea(s), +${c.mentions} mention(s) of known ones, ${c.offered} offered. Queue: ${pending} pending, ${c.held} held back.`);
+for (const l of heldBackLines(c)) console.log(`proposals-intake: ${l}`);
 for (const e of c.errors) console.error(`proposals-intake: ${e.path}: ${e.error}`);
 if (c.errors.length) {
   console.error(`proposals-intake: partial intake; ${c.errors.length} input or lookup error(s), valid ideas were retained.`);

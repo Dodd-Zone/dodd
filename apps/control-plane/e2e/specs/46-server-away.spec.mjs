@@ -88,6 +88,12 @@ const loads = (page) => {
   page.on("request", (r) => { if (r.isNavigationRequest() && r.frame() === page.mainFrame()) seen.push(new URL(r.url()).pathname); });
   return seen;
 };
+/**
+ * The browser loads that page. Its address and its search box say nothing about it: they are there with the loading screen, while the dashboard
+ * is still away. The page looks for the dashboard every 3 seconds (LOOK_MS in page-asks.ts) and then asks for the page once more, so the load can
+ * come more than 3 seconds after start().
+ */
+const comes = (loaded, at) => eventually(() => assert.ok(loaded.includes(at), `${at} is loaded, not only ${JSON.stringify(loaded)}`), { timeout: 15_000 });
 const away = (name, options, body) => flow(name, { server: "empty", ...options }, async (given) => {
   await start();
   await body({ ...given, go: (at) => given.go(url(at)) });
@@ -279,9 +285,9 @@ away("server-away.two-links", { kinds: ["desktop"] }, async ({ page, go }) => {
   await page.waitForTimeout(1000);
   const loaded = loads(page);
   await start();
-  await page.waitForURL((at) => at.pathname === "/projects");
+  await comes(loaded, "/projects");
   await page.getByRole("searchbox", { name: "Search projects" }).waitFor();
-  await page.waitForTimeout(3000);
+  await page.waitForTimeout(3000); // a second load would have come by now
   assert.deepEqual([new URL(page.url()).pathname, loaded], ["/projects", ["/projects"]]);
 });
 
@@ -404,6 +410,7 @@ const leftAgain = async (page, go, move, { other = false } = {}) => {
     await box(name).fill("");
   };
   await go("/missions");
+  await box("missions").waitFor(); // the page before has rows as well
   await rows(page).first().waitFor();
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => window.next.router.push("/tasks"));
@@ -448,8 +455,9 @@ away("server-away.back-new-build", { kinds: ["desktop"] }, async ({ page, go }) 
     await page.locator('a[href="/projects"]').first().click();
     loaded = loads(page);
   }, { other: true });
+  await comes(loaded, "/projects");
   await page.getByRole("searchbox", { name: "Search projects" }).waitFor();
-  await page.waitForTimeout(3000);
+  await page.waitForTimeout(3000); // the load of the page that was left would have come by now
   assert.deepEqual([new URL(page.url()).pathname, loaded.filter((at) => at !== "/projects")], ["/projects", []]);
 });
 

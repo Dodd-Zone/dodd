@@ -40,13 +40,13 @@ test("the schedules of other tools on the Jobs page", async () => {
   const unread = async () => { const view = await loadJobsPage(); return [ids(view).length, view.unread.map((u) => u.tool), view.partial, view.rows.filter((r) => !isOutside(r)).length]; };
   const one = async (id: string) => (await (await GET(new Request(`http://localhost/api/jobs/record?id=${encodeURIComponent(id)}`))).json()) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
-  assert.deepEqual(await unread(), [0, [], [], 18], "none of the tools has one");
+  assert.deepEqual(await unread(), [0, [], [], 16], "none of the tools has one");
 
   writeOutside(dir);
   const before = files();
   const view = await loadJobsPage();
   assert.deepEqual(view.unread, []);
-  assert.deepEqual(view.rows.slice(18).map((r) => isOutside(r) && [r.tool, r.id, r.name, r.words, r.on, r.editIn]), [
+  assert.deepEqual(view.rows.slice(16).map((r) => isOutside(r) && [r.tool, r.id, r.name, r.words, r.on, r.editIn]), [
     ["claude-code", "claude-code:morning-brief", "Morning brief", "Daily at 07:00", true, "Edit in Claude Code"],
     ["claude-code", "claude-code:weekly-tidy", "Weekly tidy", "Weekdays at 09:30", false, "Edit in Claude Code"],
     ["codex", "codex:log-watch", "Log watch", "Every 30 minutes", false, "Edit in Codex"],
@@ -54,10 +54,10 @@ test("the schedules of other tools on the Jobs page", async () => {
     ["t3", "t3:dependency-check", "Dependency check", "Mondays at 02:00", true, "Edit in T3 Code"],
     ["t3", "t3:watch-tests", "Watch the tests", "Every 15 minutes", false, "Edit in T3 Code"],
   ]);
-  assert.ok(!JSON.stringify(view.rows.slice(18)).includes("Then stop"), "of a prompt only its first line");
+  assert.ok(!JSON.stringify(view.rows.slice(16)).includes("Then stop"), "of a prompt only its first line");
 
   // The panel: the same as the row, one that was never there, and a job of Dodd as before.
-  for (const row of view.rows.slice(18)) {
+  for (const row of view.rows.slice(16)) {
     const { partial, counts, asOf, ...panel } = await one(row.id);
     assert.deepEqual([panel, partial, counts, Date.parse(asOf) > 0], [row, [], {}, true], row.id);
   }
@@ -80,13 +80,13 @@ test("the schedules of other tools on the Jobs page", async () => {
   mend.t3(dir);
   for (const [tool, left] of [["claude-code", 6], ["codex", 6], ["t3", 4]] as const) {
     damage[tool](dir);
-    assert.deepEqual(await unread(), [left, [tool], [], 18], tool);
+    assert.deepEqual(await unread(), [left, [tool], [], 16], tool);
     const lost = await one(`${tool}:never-there`);
     assert.deepEqual([lost.missing, lost.error.name], [undefined, "This job"], tool);
     assert.match(lost.error.reason, /^It is not known whether this one is still there\. ./);
     assert.ok(!JSON.stringify([(await loadJobsPage()).unread, lost]).includes(path.basename(root)), "no folder of this computer");
     mend[tool](dir);
-    assert.deepEqual(await unread(), [6, [], [], 18], `${tool} again`);
+    assert.deepEqual(await unread(), [6, [], [], 16], `${tool} again`);
   }
   damage["claude-code"](dir);
   assert.deepEqual((await one("claude-code:weekly-tidy")).partial.map((p: { name: string }) => p.name), ["Scheduled in Claude Code"], "it has no prompt, and that may be why");
@@ -94,7 +94,7 @@ test("the schedules of other tools on the Jobs page", async () => {
 
   for (const [tool, left] of [["claude-code", 4], ["codex", 2], ["t3", 0]] as const) {
     forget[tool](dir);
-    assert.deepEqual(await unread(), [left, [], [], 18], `${tool} has none`);
+    assert.deepEqual(await unread(), [left, [], [], 16], `${tool} has none`);
   }
 
   // A shared workspace shows nothing of this computer, and with a damaged file nobody knows whether it is one.

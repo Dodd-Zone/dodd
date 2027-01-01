@@ -11,7 +11,7 @@ Dodd server.
 | **Workspace** (`DODD_HOME`) | `content/` (your Markdown), `dodd.config.yaml`, `content.yaml`, `.env`, `.dodd/` (machine state), `CLAUDE.md` | Every day |
 | **Packs** (optional) | Extra jobs, pages, skills and tools | You install or update one |
 
-The workspace names the other two: `start.bat` has the core's path, `moduleRoots` in `dodd.config.yaml` the packs, `CLAUDE.md` imports their
+The workspace names the other two: `start.bat` has the core's path, `moduleRoots` in `dodd.config.yaml` the packs, `CLAUDE.md` imports the packs'
 instructions, and `.claude/settings.json` registers their plugins. These load only in sessions started in the workspace. [attach.md](attach.md) brings a
 short version to other folders.
 
@@ -41,6 +41,8 @@ flowchart LR
   shared tool server; agents can then start their own over stdio.
 - `dodd stop` stops only a process that it can prove was started for this workspace and port. Otherwise it refuses with exit code 2, and you stop that
   process yourself.
+- When Dodd's main process is killed, the roles end by themselves within a few seconds, the dashboard too. On macOS and Linux, after a normal start, `dodd stop`
+  also ends a dashboard that stays, once it has proved that it is the one that this process started.
 - Another port (`dodd start --port <n>`) lets two workspaces run at once.
 - To try the roles without touching your workspace, use `node ops/scripts/service-supervisor.mjs fixture --dir <empty folder>`.
 
@@ -69,6 +71,7 @@ packages/roadmaps/         roadmaps
 packages/ui/, view-kit/    components; the script and styles for sandboxed reports
 modules/                   the core's own jobs
 plugins/dodd/              the plugin: skills, an agent, hooks
+plugins/dodd-maintainer/   skills for developing Dodd itself; off unless a workspace enables it
 migrations/                changes that existing workspaces need
 templates/workspace/       what a new workspace starts with
 ops/scripts/               setup, update, checks, release
@@ -120,7 +123,7 @@ was based on (`ifUpdated` for tasks, `ifMtime` for notes) and gets 409 when it i
 dashboard also sends what it saw (`ifValues`), and the MCP tools end `updated` with a mark of the properties and notes. Processing a note and renaming one touch several files; each file is
 safe, the whole is not.
 
-**A file that isn't UTF-8 is never written back,** because its letters would be lost. The page asks you to save it as UTF-8; reading and deleting still work.
+**A file that isn't UTF-8 is never written back,** because its letters would be lost. The page asks you to save it as UTF-8; reading and deleting still work. A task's new comment is only added to the older ones, whatever their encoding.
 The code for it is `packages/core-lib/src/read-to-write.mjs`.
 
 **The disk is the truth.** Memory holds only caches that can be built again. The content folders are watched; a cached result lives at most 30 seconds.

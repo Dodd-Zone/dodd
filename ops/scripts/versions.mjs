@@ -38,15 +38,15 @@ import './lib/no-background-compile.mjs'; // first: it starts this command again
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { commandHelp } from './lib/command-options.mjs';
 import { revertMigrationRun, yamlLib } from './lib/migrations.mjs';
+import { rulesTwice } from './lib/core-rules-said.mjs';
 import { advance, begin, checkSelection, ensureSelection, loadSelection, lockLegacyRollback, pendingNotice, pendingTransaction, recoverCommand, txnRoot } from './lib/update-transaction.mjs';
 import { conflictingDashboardPort } from './lib/dashboard-ownership.mjs';
 import { rollbackTxn, selectionDirs, stateAfter } from './lib/upgrade-txn.mjs';
 import { packRepos, repoState } from './lib/releases.mjs';
-import { gitStatusFailure } from './lib/git-status.mjs';
 import { installRelease } from './lib/pnpm.mjs';
 import {
   artifactOf, cacheGcPlan, changedAsides, extractLeftovers, flipLink, folderKind, folderRevision, gcPlan, inspectArtifactFolder, isJunction, linkTarget, liveLeases, parseVersionDir,
@@ -254,8 +254,7 @@ function adoptPlan() {
     r.origin = originUrl(r.dir);
     if (isJunction(r.dir)) problems.push(`${r.dir} is already a junction`);
     if (!r.version) problems.push(`${r.dir} is not exactly at a release tag (prod takes only releases)`);
-    const unknown = gitStatusFailure(r.dir);
-    if (unknown) problems.push(`whether ${r.dir} has uncommitted changes is not known: git status failed (${unknown})`);
+    if (st.dirtyUnread) problems.push(`whether ${r.dir} has uncommitted changes is not known: git status failed (${st.dirtyUnread})`);
     else if (st.dirty.length) problems.push(`${r.dir} has uncommitted changes`);
     if (!r.origin) problems.push(`${r.dir} has no origin remote`);
     if (r.dir.toLowerCase().includes(`${path.sep}dev${path.sep}`)) problems.push(`${r.dir} is a dev clone: only prod checkouts move into the versions layout`);
@@ -446,6 +445,8 @@ async function selectionRollback(state, sel) {
     if (run) {
       const r = revertMigrationRun(WS, run);
       say(r.state === 'reverted' ? `Migration run ${run} reverted.` : `Migration run ${run} is partial; changed since, left alone: ${r.conflicts.join(', ')}`);
+      const twice = r.state === 'reverted' ? null : rulesTwice(WS, SCRIPT_CORE);
+      if (twice) say(twice);
       if (r.state !== 'reverted') process.exitCode = 1;
     } else say('That transaction ran no migrations.');
   }

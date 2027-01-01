@@ -19,7 +19,7 @@ const dots: RunDot[] = ["ok", "failed", "degraded"];
 const QUIET: OverviewPage = {
   timeZone: "UTC", waiting: number(0), overdue: number(0, { change: 0 }), dueToday: number(0), failing: { ...number(0), latest: null },
   projects: { rows: [], more: 0, quiet: 3, unsure: false }, coming: [], flow: [{ date: "2026-12-15", opened: 1, closed: 2 }],
-  health: { jobs: { dots: ["ok", "ok"], ok: 2, ended: 2, trouble: [], idle: null }, packs: { names: ["core-payments"], behind: [], partial: false }, backup: { at: "2026-12-14T23:28:00Z" } }, done: [], missing: {},
+  health: { jobs: { dots: ["ok", "ok"], ok: 2, ended: 2, trouble: [], idle: null }, packs: { names: ["core-payments"], behind: [], partial: false }, backup: { at: "2026-12-14T23:28:00Z" }, push: null }, done: [], start: null, missing: {},
 };
 
 test("Overview", async () => {
@@ -55,6 +55,18 @@ test("Overview", async () => {
   for (const card of cards.slice(1, 3)) assert.doesNotMatch(card, /\b0\b/, "a number that can't be read is no zero");
   assert.match(cards[3]!, /1\+.*Nightly review failed 03:00 · The last run of 1 job isn't known/);
   assert.doesNotMatch(mixed.html, /dodd-alert/, "what only makes a number uncertain is said at that number");
+
+  // The first steps: only while the loader has some, a check only for what is done, and what can't be read is said and not checked.
+  assert.doesNotMatch(quiet.html, /First steps/);
+  const start = (connected: boolean | null, project: string | null = null) => draw({ start: { agent: { connected, command: "npx made-up sync codex" }, project, workspace: "/ws" } }).html;
+  const states = (html: string) => [...(html.split('data-part="start"')[1]!.split("</ol>")[0]!).matchAll(/dodd-status" data-kind="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(states(start(false)), ["todo", "todo", "todo"]);
+  assert.ok(start(false).includes("npx made-up sync codex") && start(false).includes("Add my project at &lt;folder&gt; to Dodd and make a task for what I want to do next."));
+  assert.deepEqual(states(start(null)), ["todo", "todo", "todo"], "not known is not done");
+  assert.match(start(null).replaceAll("&#x27;", "'"), /Whether an agent is connected can't be read/);
+  assert.deepEqual(states(start(true, "Sample ledger")), ["done", "done", "todo"]);
+  assert.match(start(true, "Sample ledger"), /Make a task in Dodd for what I want to do next in Sample ledger\./);
+  assert.doesNotMatch(start(true, "Sample ledger"), /npx made-up|Add project/, "a step that is done says no more what to do");
 
   const jobs = (list: JobTrouble[]) => draw({ health: { ...QUIET.health, jobs: { dots, ok: 45, ended: 47, trouble: list, idle: null } } });
   const bad = jobs([trouble("Nightly review", "2026-12-15T03:00:00Z"), trouble("Usage report", "2026-12-15T01:00:00Z", { is: "check" }), trouble("Sync", "2026-12-14T23:00:00Z", { since: true })]);
@@ -106,6 +118,32 @@ test("Overview", async () => {
   const comes = (n: number) => draw({ coming: Array.from({ length: n }, (_, i) => ({ id: String(i), date: "2026-12-16", key: null, title: `Step ${i}`, owner: null, status: { is: "todo", label: "To do" }, href: "/roadmaps/plan" })) }).html;
   assert.match(comes(23), /Step 22<[\s\S]*>Show 3 more</);
   assert.doesNotMatch(comes(20), /Show \d+ more/);
+
+  // A push of the content that was stopped on purpose: one amber notice with the reason and what to do, and Health is not "All healthy".
+  const stop = (why: string, files: string[] = [], more = 0) => draw({ health: { ...QUIET.health, push: { why, files, more } } });
+  const held = stop("key", ["content/inbox/note.md"]);
+  assert.match(held.html, /class="dodd-alert" data-tone="warning"[\s\S]*role="status"/, "amber, and announced like its neighbours");
+  assert.match(held.text("top"), /Warning: The last push of your content was stopped: there is what looks like a key in content\/inbox\/note\.md\. Take it out, then let Dodd push again\. .*Decisions waiting/);
+  assert.doesNotMatch(held.text("health"), /All healthy/);
+  const says = (...args: Parameters<typeof stop>) => stop(...args).text("top").replaceAll("&#x27;", "'");
+  assert.match(says("key", [], 1), /a key in a file\. Take/, "a name that isn't safe to show");
+  assert.match(says("key", ["a.md", "b.md", "c.md", "d.md"], 2), /a key in a\.md, b\.md, c\.md and 3 more\. Take/);
+  assert.match(says("key", ["a.md"], 1), /a key in a\.md and 1 more\. Take/);
+  assert.match(says("staged", ["a.md"]), /: a\.md is staged/);
+  for (const why of ["key-in-commit", "commits", "waiting", "diverged", "staged", "branch", "link", "commit-hook", "hook", "server"]) assert.doesNotMatch(says(why), /: let Dodd push again in a terminal/, why);
+  for (const why of ["key", "key-in-commit", "waiting", "diverged", "staged", "branch", "link", "commit-hook", "of-a-newer-dodd"]) assert.match(says(why), /let Dodd push (again|all)/i, `${why}: a git push by hand would skip the scan for keys`);
+  for (const why of ["hook", "server"]) assert.match(says(why), /Run git push in a terminal to see why\./, `${why}: Dodd's own push doesn't show their words`);
+  assert.match(says("commits"), /hasn't checked them all for keys\. Check them, then push/, "nobody is told to push a key");
+  for (const why of ["of-a-newer-dodd", "constructor"]) assert.match(says(why), /was stopped: let Dodd push again in a terminal to see why\./, why);
+  // One that failed: the same notice, other words.
+  const unsent = stop("network");
+  assert.match(unsent.html, /class="dodd-alert" data-tone="warning"/);
+  assert.doesNotMatch(unsent.text("health"), /All healthy/);
+  assert.match(says("network"), /Warning: The last push of your content failed: there was no connection to the remote\. Check the network/);
+  assert.match(says("sign-in"), /failed: the sign-in to the remote is missing or was refused, .* Run git push --dry-run origin main .* until it works without asking; .* docs\/maintenance\.md says/);
+  assert.match(says("rights"), /failed: this sign-in has no right to write to the remote\. Ask the owner/);
+  assert.match(says("other"), /failed for another reason\. The log of the content-commit job \(System &gt; Jobs\)/);
+  for (const why of ["network", "sign-in", "rights", "other"]) assert.doesNotMatch(says(why), /was stopped|git push(?! --dry-run)/, `${why}: a git push by hand would skip the scan for keys`);
 
   const TASKS = { name: "Tasks", reason: "Not allowed" };
   const blind = draw({ coming: null, projects: null, done: null, missing: { numbers: [TASKS], coming: [TASKS], done: [{ name: "Activity log", reason: "Damaged" }] } });

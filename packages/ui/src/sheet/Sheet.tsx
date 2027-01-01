@@ -127,7 +127,7 @@ export function Sheet({ title, onClose, done = 'Close', cross = false, actions, 
       <div data-part="scrim" onClick={leave} />
       <div data-part="box">
         <div data-part="head">
-          <span id={id} data-part="title" dir="auto">{title}</span>
+          <h2 id={id} data-part="title" dir="auto">{title}</h2>
           <span data-part="actions">
             {actions}
             {cross

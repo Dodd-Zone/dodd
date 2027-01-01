@@ -30,7 +30,7 @@ process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true, maxRetri
 const stateFile = path.join(tmp, 'state.json');
 // gh is a stub script over a JSON state file (fixtures/council-gh-stub.mjs), so nothing reaches GitHub.
 const base = { ...process.env, DODD_GH_BIN: path.join(HERE, 'fixtures', 'council-gh-stub.mjs'), STUB_STATE: stateFile };
-for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'STUB_FAIL', 'STUB_TOKEN', 'DODD_COUNCIL_APP_BOT', 'DODD_COUNCIL_APP_BOT_ID', 'DODD_COUNCIL_APP_TOKEN_CMD', 'DODD_COUNCIL_REPO', 'DODD_MODULE_CONFIG']) delete base[k];
+for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'DODD_GH_ACCOUNTS', 'STUB_FAIL', 'STUB_EXPECTS', 'DODD_COUNCIL_APP_BOT', 'DODD_COUNCIL_APP_BOT_ID', 'DODD_COUNCIL_APP_TOKEN_CMD', 'DODD_COUNCIL_REPO', 'DODD_MODULE_CONFIG']) delete base[k];
 const put = (st) => fs.writeFileSync(stateFile, JSON.stringify({ posts: [], statuses: {}, subjects: [], prs: {}, ...st }));
 const get = () => JSON.parse(fs.readFileSync(stateFile, 'utf8'));
 const run = (script, args, env = {}) => spawnSync(process.execPath, [path.join(HERE, script), ...args], { encoding: 'utf8', env: { ...base, ...env } });

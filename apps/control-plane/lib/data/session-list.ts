@@ -13,7 +13,7 @@ import { loadTaskSettings, projectResolver, tasksBySession, type SessionRef, typ
 import { CONTENT_ROOT, SESSIONS_INDEX_SCRIPT, STATE_ROOT } from "@/lib/config";
 import { runsBySessionId } from "@/lib/jobs";
 import { itemsList } from "@/lib/scan";
-import { sessionIndex, type IndexFile } from "@/lib/data/session-index";
+import { namedSessions, sessionIndex, type IndexFile } from "@/lib/data/session-index";
 import { sessionDetail, SessionNotFoundError, sessionToolOf, sessionTreeHomes, sessionTrees, withRuns, withTracking, type SessionTree, type SessionTreeChild, type SessionTreeRow } from "@/lib/data/sessions";
 import { homeUnreadable, TRANSCRIPT_DIR } from "@/lib/data/session-homes";
 import { sessionTracking, taskStore } from "@/lib/data/tasks";
@@ -111,6 +111,9 @@ function linkReader(): { linksOf: (sessionId: string) => SessionLinks; unread: b
   };
   return { linksOf, unread, brokenTasks: noTasks ? ["content/tasks"] : list.filter((t) => t.broken).map((t) => `content/${t.path}`), noTasks };
 }
+
+/** What the readers give a session that has neither a name nor a message (scripts/claude-sessions.cjs, codex-sessions.cjs). */
+const NO_TITLE = "(empty session)";
 
 const TOOL_WHERE = { claude: "claude-code", codex: "codex" } as const;
 
@@ -246,7 +249,8 @@ function titleOf(row: SessionTreeRow | undefined): string | null {
 
 const searchIndex = () => sessionIndex(path.join(STATE_ROOT, "cache", "sessions-index"), SESSIONS_INDEX_SCRIPT);
 
-export async function loadSessionList(query: SessionListQuery): Promise<SessionList> {
+/** `most`: how many rows it gives at the most, whatever the query says. */
+export async function loadSessionList(query: SessionListQuery, most?: number): Promise<SessionList> {
   const all = await trees(!!query.q);
   const sources = unread(all);
   let runs: ReturnType<typeof runsBySessionId> | null = null;
@@ -297,7 +301,9 @@ export async function loadSessionList(query: SessionListQuery): Promise<SessionL
 
   const index = searchIndex();
   const terms = searchTerms(query.q ?? "");
-  const page = (facts: IndexFacts) => buildSessionList([...found.values()], query, facts, Date.now());
+  // By what the list calls them, also before the index has read them.
+  const named = terms.length ? namedSessions([...found.values()].filter((s) => s.title !== NO_TITLE).map((s) => [s.key, s.title]), matchQuery(terms)) : new Set<string>();
+  const page = (facts: IndexFacts) => buildSessionList([...found.values()], query, { ...facts, named: (key) => named.has(key) }, Date.now(), most);
   const answer = index.read((view) => {
     const known = view.sessions();
     const hits = terms.length ? view.hits(matchQuery(terms)) : new Map<string, { matches: number; newest: number }>();

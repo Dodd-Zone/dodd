@@ -2,7 +2,7 @@
 // Compatibility entry point for the GitHub pack's upstream watch command.
 import fs from "node:fs";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { moduleNeeds, spawnSync } from "../../packages/core-lib/src/child-process.mjs";
 import { fileURLToPath } from "node:url";
 import { resolveWorkspace } from "./lib/workspace.mjs";
 import { configFileOf } from "./lib/legacy-names.mjs";
@@ -21,6 +21,7 @@ try {
   if (!moduleRoot) throw new Error("Install and register the GitHub pack to run upstream watch.");
   const result = spawnSync(process.execPath, [path.join(moduleRoot, "../dist/upstream-watch.mjs"), ...process.argv.slice(2)], {
     stdio: "inherit", env: { ...process.env, DODD_CORE_ROOT: core, DODD_WORKSPACE_ROOT: workspace }, windowsHide: true,
+    needs: moduleNeeds(path.join(moduleRoot, "upstream-watch")), // the pack's own program, not a script of Dodd
   });
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;

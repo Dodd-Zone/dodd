@@ -57,12 +57,13 @@ async function main() {
     const builtin = mcpPlan({ ...base, port: 38472, env: collision });
     assert.ok(builtin.run);
     assert.equal(builtin.port, 38474);
-    assert.deepEqual(mcpBridgePlan({ ...base, env: collision }), { run: false, reason: "invalid or reserved bridge port" });
+    const why = "invalid or reserved bridge port: the MCP bridge and the MCP server (DODD_MCP_PORT) want the same port; set DODD_MCP_BRIDGE_PORT to a free port";
+    assert.deepEqual(mcpBridgePlan({ ...base, env: collision }), { run: false, reason: why });
     const result = await checkMcpBridge({
       env: collision,
       fetch: () => { throw new Error("doctor must reject the port before probing"); },
     });
-    assert.deepEqual(result, { result: "fail", detail: "invalid or reserved bridge port" });
+    assert.deepEqual(result, { result: "fail", detail: why });
   }
   assert.equal(mcpBridgePlan({ ...base, env: { ...env, DODD_MCP_BRIDGE_TOKEN: "" } }).run, false);
   assert.equal(mcpBridgePlan({ ...base, exists: () => false }).run, false);
@@ -71,6 +72,24 @@ async function main() {
   const os = await import("node:os");
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "dodd-bridge-test-"));
   fs.mkdirSync(path.join(workspace, "content"));
+  // A bridge that writes a key in two pieces: the log gets one line, or no mask would know the halves.
+  const madeUp = ["gh", "p_", "aB3dE6gH9kLm4TqW".repeat(3).slice(0, 36)].join("");
+  const fakeCore = path.join(workspace, "core");
+  fs.mkdirSync(path.join(fakeCore, "services", "mcp", "bin"), { recursive: true });
+  fs.writeFileSync(path.join(fakeCore, "services", "mcp", "bin", "mcp-bridge.mjs"),
+    `const w = (at) => Buffer.from(at, "base64"); process.stderr.write(w("${Buffer.from(`key ${madeUp.slice(0, 20)}`).toString("base64")}")); setTimeout(() => process.stderr.write(w("${Buffer.from(`${madeUp.slice(20)} é\n`).toString("base64")}")), 300); setInterval(() => {}, 1000);`);
+  const said: string[] = [];
+  const realError = console.error;
+  console.error = (line: string) => void said.push(line);
+  const stopFake = await startMcpBridge({ ...base, coreRoot: fakeCore, workspace, env: { ...env, DODD_MCP_BRIDGE_PORT: String(await freePort()) } });
+  try {
+    for (let i = 0; i < 100 && !said.join("").includes("é"); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  } finally {
+    console.error = realError;
+    stopFake();
+  }
+  assert.ok(said.length === 1 && said[0] === `key ${madeUp} é`, "a line that came in two pieces is one line of the log");
+
   const port = await freePort();
   const options = { coreRoot, workspace, dashboardPort: 38472, env: { ...env, DODD_MCP_BRIDGE_PORT: String(port) } };
   const health = async () => {

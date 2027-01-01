@@ -23,7 +23,7 @@ import { busyBriefInput, seedBusyWorkspace } from "../../../packages/tasks/src/b
 import { capBrief } from "./brief-cap.ts";
 import { patchPresence, setPresenceNote } from "@dodd/core-lib/presence";
 import { readNotices, unreadFor } from "@dodd/core-lib/notices";
-import { writeSessionLog } from "./session-log-tools.ts";
+import { writeSessionLog as writeSessionLogTool } from "./session-log-tools.ts";
 import { findSessionLogs, missionsBySession, withStoreWrite } from "@dodd/tasks";
 
 let pass = 0;
@@ -60,7 +60,13 @@ try {
   await client.connect(ct);
   const call = (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args });
 
-  const tools = (await client.listTools()).tools.map((t) => t.name).sort();
+  const listed = (await client.listTools()).tools;
+  const tools = listed.map((t) => t.name).sort();
+  // A lesson that came up again is only counted when a log says so: both texts an agent writes a log from ask for it.
+  const skill = readFileSync(new URL("../../../plugins/dodd/skills/session-summary/SKILL.md", import.meta.url), "utf8");
+  for (const [where, text] of [["session_log_write", listed.find((t) => t.name === "session_log_write")?.description ?? ""], ["the session-summary skill", skill]]) {
+    check(`${where} asks for recurrence-of when a shown lesson's mistake happened again`, /mistake that (a|one of the) shown lessons? already names[^\n]*happen(ed)? again[^\n]*recurrence-of/.test(text));
+  }
   const catalogFile = new URL("../../../ops/parity/capabilities.json", import.meta.url);
   const catalog = JSON.parse(readFileSync(catalogFile, "utf8"));
   const declaredTools: string[] = catalog.capabilities.filter((r: { kind: string }) => r.kind === "mcp-tool")
@@ -68,7 +74,7 @@ try {
   check("catalog matches core-only SDK tools/list", JSON.stringify(tools) === JSON.stringify(declaredTools));
   check("the core has no exchange_* tools, and the parity catalog lists none", !tools.some(name => name.startsWith("exchange_")) && !declaredTools.some(name => name.startsWith("exchange_")));
 
-  const expected = ["activity_list", "content_read", "content_search", "decision_ask", "decision_get", "decision_list", "inbox_archive", "inbox_capture", "inbox_list", "inbox_triage", "project_list", "task_comment", "task_create", "task_get", "task_link_session", "task_list", "task_update", "dodd_brief", "project_get", "knowledge_search", "knowledge_read", "project_context", "project_relationships", "knowledge_propose_update", "knowledge_propose_related_update", "knowledge_update_get", "knowledge_update_list", "knowledge_reconcile_update", "knowledge_propose_restore", "knowledge_propose_related_restore"].sort();
+  const expected = ["activity_list", "content_read", "content_search", "decision_ask", "decision_get", "decision_list", "inbox_archive", "inbox_capture", "inbox_list", "inbox_triage", "project_add", "project_list", "task_comment", "task_create", "task_get", "task_link_session", "task_list", "task_update", "dodd_brief", "project_get", "knowledge_search", "knowledge_read", "project_context", "project_relationships", "knowledge_propose_update", "knowledge_propose_related_update", "knowledge_update_get", "knowledge_update_list", "knowledge_reconcile_update", "knowledge_propose_restore", "knowledge_propose_related_restore"].sort();
   expected.push("presence_list", "presence_set", "notice_send", "session_find", "session_log_write", "roadmap_list", "roadmap_get", "roadmap_step_update", "roadmap_sync", "feedback_report", "job_start", "job_log", "mission_create", "roadmap_create", "round_ask", "round_get", "round_reply", "round_withdraw"); expected.sort();
   check("lists task, workspace and knowledge tools", JSON.stringify(tools) === JSON.stringify(expected), tools.join(","));
   const registeredTools = await client.listTools();
@@ -406,6 +412,16 @@ try {
     check("dodd_brief from the files says not every question could be read", shortBrief.includes(`Questions waiting for an answer: at least ${before.total} (not all could be read)`), shortBrief);
     rmSync(damaged);
 
+    const round = body(await call("round_ask", { title: "How version 2 starts", settles: "What comes first.", asked_by: { kind: "session", ref: "0f0e0d0c-0b0a" }, questions: [{ question: "Ship it?", kind: "text" }, { question: "And its name?", kind: "text" }] }));
+    const roundBrief = await briefNow();
+    check("dodd_brief from the files names an open round of questions", roundBrief.includes(`Rounds of questions: 1\n- ${round.id} How version 2 starts (0 of 2 answered)`), roundBrief);
+    const asked = body(await call("activity_list", { area: "decision" }));
+    check("activity_list has a round among the questions", asked.events.some((e: any) => e.kind === "round.asked" && e.ref === round.id) && asked.events.every((e: any) => /^(decision|round)\./.test(e.kind)), JSON.stringify(asked).slice(0, 300));
+    const roundFile = join(questions, `${round.id}.json`);
+    writeFileSync(roundFile, "{");
+    check("dodd_brief says when a round can't be read", (await briefNow()).includes("Rounds of questions: unknown (they could not be read)."));
+    rmSync(roundFile);
+
     /** `fn` while the path may not be opened. Where that can't be arranged (root, Windows), nothing is checked. */
     const shut = async (path: string, fn: () => Promise<void>) => {
       const mode = fs.statSync(path).mode;
@@ -660,6 +676,101 @@ try {
   writeFileSync(join(lc, "tasks", "T-0900-something.md"), `---\nid: T-0900\ntitle: x\nlinks:\n  - "[[review-x]]"\nsessions:\n  - ${sid}\n---\n`);
   const lean = (extra = "") => `---\ntype: session\nschema: 3\nharness: claude-code\ndate: 2026-11-19\nstatus: complete\n---\n\n# Lean\n\nDone.\n${extra}`;
   const res = (r: any) => ({ err: !!r.isError, v: JSON.parse(r.content[0].text) });
+  const saveOnce = writeSessionLogTool;
+  /** Saves like an agent that reads the log it is refused for, then saves again with the version it has read. */
+  const writeSessionLog: typeof saveOnce = (root, args, now) => {
+    const first = saveOnce(root, args, now);
+    const { err, v } = res(first);
+    return err && v.version ? saveOnce(root, { ...args, if_version: v.version }, now) : first;
+  };
+
+  // Two sessions share one log and both are named in it: a save never replaces a text its writer has not read.
+  {
+    const [one, two] = ["5a5a0001-0000-1111-2222-333344445555", "5a5a0002-0000-1111-2222-333344445555"];
+    const folder = "content/missions/2026-11-16-review-x/sessions/2026-11-17-both";
+    mkdirSync(join(lw, folder), { recursive: true });
+    const both = (body: string) => `---\ntype: session\nsession_ids: [${one}, ${two}]\n---\n\n${body}\n`;
+    writeFileSync(join(lw, folder, "summary.md"), both("Start."));
+    writeFileSync(join(lw, folder, "handoff.md"), both("Start."));
+    for (const kind of ["summary", "handoff", "learnings", "interaction-log"] as const) {
+      const file = join(lw, folder, `${kind}.md`);
+      const on = () => readFileSync(file, "utf8");
+      writeFileSync(file, both("Start."));
+      const save = (session_id: string, body: string, more: object = {}) => res(saveOnce(lw, { session_id, kind, content: both(body), ...more }));
+      let s = save(one, "Start.\n\nFrom one.");
+      check(`a ${kind} that holds the whole old text is saved without a version, and the answer names the new one`, !s.err && /^[0-9a-f]{12}$/.test(s.v.version), JSON.stringify(s.v));
+      const first = s.v.version;
+      for (const dry_run of [true, false]) {
+        s = save(two, "From two.", { dry_run });
+        check(`a ${kind} does not replace the text of another session that its writer has not read${dry_run ? ", as a dry run says" : ""}`,
+          s.err && s.v.file === `${folder}/${kind}.md` && s.v.version === first && /read it/i.test(s.v.error) && on().includes("From one."), JSON.stringify(s.v));
+      }
+      s = save(two, "Both, rewritten.", { if_version: first });
+      check(`a ${kind} is replaced by a session that names the version it has read`, !s.err && s.v.replaced === true && s.v.version !== first && on().includes("Both, rewritten."), JSON.stringify(s.v));
+      const second = s.v.version;
+      s = save(one, "Both, rewritten.\n\nMore.", { if_version: first });
+      check(`a ${kind} with an older version is refused also when its text holds the old one`, s.err && s.v.version === second, JSON.stringify(s.v));
+      // What stands only in the header counts like the rest.
+      writeFileSync(file, both("Both, rewritten.").replace("type: session", "type: session\nowner_note: call the bank first"));
+      s = save(one, "Both, rewritten.\n\nMore.");
+      check(`a ${kind} keeps a line that stands only in its header`, s.err && /header included/.test(s.v.error) && on().includes("call the bank first"), JSON.stringify(s.v));
+      const bare = both("").replace("type: session", "type: session\nowner_note: call the bank first");
+      writeFileSync(file, bare);
+      s = save(one, "Mine.");
+      check(`a ${kind} that is only a header is not replaced unread`, s.err && on() === bare, JSON.stringify(s.v));
+      const latin = Buffer.concat([Buffer.from(both("Caf").trimEnd()), Buffer.from([0xe9])]);
+      writeFileSync(file, latin);
+      s = save(one, "Caf\uFFFD and more.");
+      check(`a ${kind} that isn't UTF-8 is not replaced by a text that only looks the same`, s.err && readFileSync(file).equals(latin), JSON.stringify(s.v));
+      writeFileSync(file, both("Both, rewritten."));
+      s = save(one, "From one, again.", { if_version: first });
+      check(`a ${kind} is not replaced with the version of an older text`, s.err && s.v.version === second && on().includes("Both, rewritten."), JSON.stringify(s.v));
+      s = save(two, "Two goes on.", { if_version: second });
+      check(`a session that saves its ${kind} again needs only the version of its last answer`, !s.err && on().includes("Two goes on."), JSON.stringify(s.v));
+      writeFileSync(file, both("Two goes on.\n\nTyped by hand."));
+      s = save(two, "Two is done.", { if_version: s.v.version });
+      check(`a line typed by hand into a ${kind} is not replaced either`, s.err && on().includes("Typed by hand."), JSON.stringify(s.v));
+      // An editor saves after the check, before the write.
+      const mk = fs.mkdirSync;
+      try {
+        fs.mkdirSync = ((p: string, options?: object) => {
+          if (String(p).endsWith("2026-11-17-both")) writeFileSync(file, both("Saved in between."));
+          return mk(p, options);
+        }) as typeof fs.mkdirSync;
+        syncBuiltinESMExports();
+        s = save(two, "Two is done.", { if_version: s.v.version });
+      } finally {
+        fs.mkdirSync = mk;
+        syncBuiltinESMExports();
+      }
+      check(`a ${kind} that changes between the check and the write is kept`, s.err && /^[0-9a-f]{12}$/.test(s.v.version) && on().includes("Saved in between."), JSON.stringify(s.v));
+      rmSync(file);
+      s = save(two, "New.", { if_version: first });
+      check(`a ${kind} that is gone is written anew, whatever version is named`, !s.err && s.v.replaced === false, JSON.stringify(s.v));
+      rmSync(file);
+      try {
+        fs.mkdirSync = ((p: string, options?: object) => {
+          if (String(p).endsWith("2026-11-17-both")) writeFileSync(file, both("Made in between."));
+          return mk(p, options);
+        }) as typeof fs.mkdirSync;
+        syncBuiltinESMExports();
+        s = save(two, "New.");
+      } finally {
+        fs.mkdirSync = mk;
+        syncBuiltinESMExports();
+      }
+      check(`a ${kind} that appears between the check and the write is kept`, s.err && on().includes("Made in between."), JSON.stringify(s.v));
+      if (kind === "summary" || kind === "handoff") {
+        writeFileSync(file, both("Of two."));
+        const alone = { session_id: one, kind, content: `---\ntype: session\nsession_id: ${one}\n---\n\nReworded.\n` };
+        s = res(saveOnce(lw, alone));
+        const said = s.v.version;
+        s = save(one, "Reworded.", { if_version: said });
+        check(`doing what the refusal of a ${kind} without one of its sessions says works at once`, /^[0-9a-f]{12}$/.test(said) && !s.err && on().includes("Reworded."), JSON.stringify(s.v));
+      }
+    }
+    rmSync(join(lw, folder), { recursive: true });
+  }
 
   let r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean() }, new Date("2026-11-19T10:00:00Z")));
   check("session_log_write files a session under its task's linked mission", !r.err && r.v.path === "content/missions/2026-11-16-review-x/sessions/2026-11-19-s-1234abcd/summary.md", JSON.stringify(r.v));
@@ -671,6 +782,18 @@ try {
   check("a token in the text refuses the write, naming the rule and line, not the value", r.err && JSON.stringify(r.v).includes("token-github") && !JSON.stringify(r.v).includes("ghp_"), JSON.stringify(r.v));
   r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean('\nconfig: "password": "<redacted>" and api_key = abcdef123456\n') }));
   check("a credential-named key is a warning, a placeholder nothing", !r.err && (r.v.warnings ?? []).length === 1, JSON.stringify(r.v));
+  {
+    const ideas = (n: number) => lean(`\n\`\`\`yaml\nfriction-signals: []\nimprovement-candidates: ${JSON.stringify(Array.from({ length: n }, (_, i) => ({ title: `Idea ${i}`, summary: `About ${i}.`, layer: "core" })))}\n\`\`\`\n`);
+    const say = (n: number) => res(saveOnce(lw, { session_id: "1234abcd-0000-1111-2222-333344449999", kind: "summary", content: ideas(n), dry_run: true }, new Date("2026-11-19T10:00:00Z")));
+    const over = (v: { warnings?: string[] }) => (v.warnings ?? []).filter((w) => w.includes("over this week's limit"));
+    check("an agent is told which of its ideas are over the weekly limit", !say(7).err && /^2 of the 7 .*held back, not lost/.test(over(say(7).v)[0] ?? ""), JSON.stringify(say(7).v));
+    check("and nothing when all of them fit", !say(5).err && over(say(5).v).length === 0, JSON.stringify(say(5).v));
+    const queue = join(lw, ".dodd", "proposals", "queue.json");
+    mkdirSync(dirname(queue), { recursive: true });
+    writeFileSync(queue, "not json");
+    check("a damaged queue of ideas doesn't keep a log from being saved", !say(7).err && over(say(7).v).length === 0, JSON.stringify(say(7).v));
+    writeFileSync(queue, JSON.stringify({ version: 1, seen: {}, items: [] }));
+  }
   r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: lean("\n```yaml\nfriction-signals:\n  - type: retry\n```\n") }));
   check("a lean summary failing schema 3 is refused with its errors", r.err && JSON.stringify(r.v).includes("what is required"), JSON.stringify(r.v));
   r = res(writeSessionLog(lw, { session_id: sid, kind: "summary", content: "---\nsession_id: ffff0000-0000-1111-2222-333344445555\n---\n# x\n" }));
@@ -722,7 +845,7 @@ try {
   const lockFile = join(lw, ".dodd", "run", "session-log-writes.sqlite");
   writeFileSync(lockFile, "This is no database. ".repeat(500));
   r = res(writeSessionLog(lw, turn));
-  check("a damaged lock file doesn't keep a log from being saved", !r.err && existsSync(join(turned, "handoff.md")), JSON.stringify(r.v));
+  check("a damaged lock file doesn't keep a log from being saved, and the answer says so", !r.err && /take turns/.test(r.v.warnings?.[0]) && existsSync(join(turned, "handoff.md")), JSON.stringify(r.v));
   rmSync(lockFile);
 
   // A log with a long header, or saved with a byte-order mark, is found again: no second copy elsewhere.
@@ -888,7 +1011,7 @@ try {
     rmSync(file);
     const prose = "---\nSome words.\n---\n\nMore words.\n";
     r = res(writeSessionLog(lw, { session_id: a1, kind, content: prose }));
-    r = res(writeSessionLog(lw, { session_id: a1, kind, content: `${prose}\nAnd an addition.\n` }));
+    r = res(saveOnce(lw, { session_id: a1, kind, content: `${prose}\nAnd an addition.\n` }));
     check(`a ${kind} that opens with prose between rules can be sent again with an addition`, !r.err && ["Some words.", "More words.", "And an addition."].every((x) => readFileSync(file, "utf8").includes(x)), JSON.stringify(r.v));
     // Broken YAML: any other row that can name a session makes the list incomplete.
     for (const [form, rows] of Object.entries({
@@ -1077,6 +1200,12 @@ try {
       check("session_log_write rejects invalid continuation metadata without replacing the saved summary",
         rejected.every(Boolean) && !!before && readFileSync(join(root, blockedFile), "utf8") === before,
         JSON.stringify(rejected));
+      // Through the tool as an agent calls it: the version it is told is taken.
+      const again = (more: object) => producer.callTool({ name: "session_log_write", arguments: { session_id: blocked, kind: "summary", content: before.replace("# Handoff", "# Reworded"), ...more } });
+      const told = await again({});
+      const saved = await again({ if_version: body(told).version });
+      check("an agent that saves again with the version from the refusal is let through", told.isError === true && !saved.isError && readFileSync(join(root, blockedFile), "utf8").includes("# Reworded"), JSON.stringify([body(told), body(saved)]));
+      writeFileSync(join(root, blockedFile), before);
     } finally {
       await producer.close();
     }

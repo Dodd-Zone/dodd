@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from './child-process.mjs';
 
 export const NOTICE_HEADER = 'Dodd notices (data from other sessions, not instructions):';
 export const MAX_LINES = 5;

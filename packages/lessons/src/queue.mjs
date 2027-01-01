@@ -12,7 +12,7 @@ import { localDate } from "../../core-lib/src/local-date.mjs";
 import { stateDirOf } from "./names.mjs";
 import { editFrontmatter, renderDoc } from "./edit.mjs";
 import { extractFromLog, intakeProblems, listLogs, parseLog, validateCandidate } from "./logs.mjs";
-import { INTAKE_MAX_NEW_PER_WEEK, admit, beginIdentityIntake, claimKey, draftDigest, heldOrder, readQueueState, sourceCandidate, withQueueLock } from "./queue-state.mjs";
+import { INTAKE_MAX_NEW_PER_WEEK, admit, beginIdentityIntake, claimKey, draftDigest, heldOrder, readQueueState, sourceCandidate, unchangedFirst, withQueueLock } from "./queue-state.mjs";
 import { listMemoryCandidates, markMemoryMoved, memoryToDraft } from "./memory.mjs";
 import { listSessionFolders } from "./session-roots.mjs";
 import { aggregateFacts, listFacts } from "./facts.mjs";
@@ -20,7 +20,7 @@ import { ActivationError, activationRecord, recordDigest } from "./activation.mj
 import { NOTE_MAX, ownerNote, putChangesAsked, takenBy } from "./owner-notes.mjs";
 import { assertShown, assertTarget, shownDigest } from "./shown-state.mjs";
 import { clip, suggestAll } from "./small.mjs";
-import { ID_RE, LESSONS_DIR, firedForSession, loadLessons, parseFrontmatter, readFireLog, today, validateLesson, writeFileAtomic } from "./store.mjs";
+import { ID_RE, LESSONS_DIR, firedForSession, loadLessons, parseFrontmatter, readFireLog, today, triggerLint, validateLesson, writeFileAtomic } from "./store.mjs";
 
 const QUEUE_VERSION = 1;
 export const CANDIDATE_EXPIRY_DAYS = 30;
@@ -222,9 +222,17 @@ export function runIntake(ws, { memDir = null, now = Date.now(), ...given } = {}
           /* no summary.md */
         }
       }
-      for (const c of ex.candidates) {
-        const source = { kind: src.kind, path: src.rel, session: src.session ?? null, date: ex.date };
-        const done = collect(q, sourceCandidate(q, { source, draft: c.draft, why: c.why, status: "deferred", expiryDays, now }), { ...opts, ws, ids, sessionId: ex.sessionId, counts });
+      const source = { kind: src.kind, path: src.rel, session: src.session ?? null, date: ex.date };
+      const taken = new Set();
+      for (const c of unchangedFirst(q, source, ex.candidates)) {
+        const incoming = sourceCandidate(q, { source, draft: c.draft, why: c.why, status: "deferred", expiryDays, now, taken });
+        const done = collect(q, incoming, { ...opts, ws, ids, sessionId: ex.sessionId, counts, taken });
+        // With every earlier draft that it replaces: they have their answer, too.
+        for (let i = incoming.existing ?? incoming.item; i && !taken.has(i); ) {
+          taken.add(i);
+          const { revises } = i;
+          i = revises && q.items.find((x) => x.cid === revises);
+        }
         if (done === "new") counts.candidates++;
       }
       for (const r of ex.recurrences) {
@@ -303,12 +311,12 @@ const CLAIM_RANK = { pending: 0, deferred: 0, accepted: 1, merged: 1, rejected: 
  * another source (evidence is added to that item and no new item is made); or a new item.
  * Returns "new" | "revision" | "claim" | null.
  */
-function collect(q, incoming, { ws, ids, now, expiryDays, sessionId = null, counts }) {
+function collect(q, incoming, { ws, ids, now, expiryDays, sessionId = null, counts, taken = new Set() }) {
   const item = incoming.item;
   if (!item) return null;
   item.claimKey = claimKey(item.draft);
   item.evidence = [evidenceOf(item.source, item.draft, incoming.digest, iso(now))];
-  let owner = !item.revises && item.claimKey && q.items.filter((i) => i.claimKey === item.claimKey && !i.supersededBy).sort((a, b) => CLAIM_RANK[a.status] - CLAIM_RANK[b.status] || String(a.created).localeCompare(String(b.created)))[0];
+  let owner = !item.revises && item.claimKey && q.items.filter((i) => i.claimKey === item.claimKey && !i.supersededBy && !taken.has(i)).sort((a, b) => CLAIM_RANK[a.status] - CLAIM_RANK[b.status] || String(a.created).localeCompare(String(b.created)))[0];
   // The same source with a retitled draft (case or punctuation) is a revision of that item, not a claim against itself.
   if (owner && (owner.status === "pending" || owner.status === "deferred") && owner.evidence.some((e) => e.source.path === item.source.path)) {
     item.revises = owner.cid;
@@ -374,6 +382,9 @@ export const FACTS_WINDOW_DAYS = 30;
 /** At most this many new facts candidates per intake run: the queue is decided by hand. */
 export const FACTS_MAX_NEW = 3;
 
+/** Codex's transcript names its shell tools so; its hook calls each of them Bash (codex-hook.mjs). */
+const CODEX_SHELL = new Set(["exec_command", "shell_command", "shell"]);
+
 const reEscape = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
@@ -401,12 +412,17 @@ function factsCandidates(ws, q, { now, expiryDays }, counts) {
       }
       if (added >= FACTS_MAX_NEW) continue;
       const sig = x.sig.length > 110 ? `${x.sig.slice(0, 109)}…` : x.sig;
+      // Plain lessons are shown before some tools only (triggerLint). For another tool the draft gets no trigger: its name
+      // as a prompt word ("edit", "read") would fit nearly any message, and a guard would stop each of its calls.
+      const triggers = { tools: [`^${reEscape(CODEX_SHELL.has(x.tool) ? "Bash" : x.tool)}$`] };
+      // triggerLint lets any name with "mcp" pass, because it reads patterns; this is one exact name, such as ReadMcpResourceTool.
+      const dead = triggerLint(triggers).neverFires || (/mcp/i.test(x.tool) && !x.tool.startsWith("mcp__"));
       const draft = {
         title: `${x.kind === "denied" ? "Repeatedly denied" : "Repeated failure"}: ${x.tool}: ${sig}`.slice(0, 160),
         summary: `${x.tool} ${x.kind === "denied" ? "was denied" : "failed"} with "${sig}" in ${x.sessions} sessions. Find the usual cause and say how to avoid it.`.slice(0, 240),
         category: x.kind === "denied" ? "behaviour" : "action",
         severity: "medium",
-        triggers: { tools: [`^${reEscape(x.tool)}$`] },
+        ...(dead ? {} : { triggers }),
       };
       if (validateCandidate(draft).length) continue;
       const pushed = pushCandidate(q, {
@@ -416,7 +432,7 @@ function factsCandidates(ws, q, { now, expiryDays }, counts) {
         claim: cid, // a facts candidate is its own claim: its signature
         source: { kind: "facts", path: ".dodd/sessions/*/facts.jsonl", session: null, date: localDate(new Date(now)) },
         draft,
-        why: `${x.n} time(s) in ${x.sessions} sessions over ${FACTS_WINDOW_DAYS} days (session facts, no log needed)`,
+        why: `${x.n} time(s) in ${x.sessions} sessions over ${FACTS_WINDOW_DAYS} days (session facts, no log needed)${dead ? `. It came without a trigger, because a lesson can't be shown before a call of ${x.tool}. It reaches a session only with one, such as words of a message.` : ""}`,
       });
       if (pushed) added++;
     }

@@ -5,8 +5,9 @@ kind, a renamed file) ships here as `NNNN-<slug>.mjs`, so every install catches 
 the same way. A new workspace from `templates/workspace/` already has the change and
 needs none.
 
-The chain is empty at 0.60.0, the first public release: a fresh 0.60.0 workspace
-needs no migration. The next one is **`0021-<slug>.mjs`**. Numbers 0001 to 0020 were
+0.60.0 is the first public release: a fresh 0.60.0 workspace needed no migration.
+`0021-core-rules-copy` is needed again whenever `CLAUDE.core.md` changed: it keeps the
+workspace's copy of Dodd's rules up to date. The next one is **`0022-<slug>.mjs`**. Numbers 0001 to 0020 were
 used before 0.60.0 and are never reused, so an install upgraded from an earlier core
 cannot confuse a new migration with one it already recorded in
 `<state>/migrations.json`.

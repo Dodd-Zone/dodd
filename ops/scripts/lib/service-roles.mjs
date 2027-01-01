@@ -23,6 +23,7 @@ import {
   readJson,
   sameDir,
 } from "./service-supervisor.mjs";
+import { moduleNeeds, packToolNeeds } from "../../../packages/core-lib/src/child-process.mjs";
 import { processIdentity, stopRecordedTree } from "../pack-services.mjs";
 
 /** An ISO time in the Windows creation-time format (six fractional digits), so it compares as a string. */
@@ -97,7 +98,8 @@ export function mcpRole({ coreRoot, workspace, port, dashboardPort, production =
       command: process.execPath,
       args: [path.join(coreRoot, "services", "mcp", "bin", "dodd-mcp.mjs"), "--http", "--port", String(port), "--ws", workspace, "--parent-pid", String(supervisorPid)],
       cwd: workspace,
-      ...(production ? { baseEnv } : {}),
+      // It hands a pack's tool the names the pack declares; git and gh are its own calls.
+      ...(production ? { baseEnv, program: "dodd", needs: () => packToolNeeds(workspace, coreRoot, { env: baseEnv }) } : {}),
       // The daemon's only outbound call (dodd_brief) goes to the dashboard URL (the fixture web port in an isolated run).
       env: { DODD_HOME: workspace, DODD_DASHBOARD_URL: `http://${LOOPBACK_HOST}:${dashboardPort}` },
     }),
@@ -169,7 +171,7 @@ export function packServiceRole({ service, workspace, baseEnv = null, heartbeatM
         command: process.execPath,
         args: [PACK_SERVICE_WRAPPER],
         cwd: svc.cwd,
-        ...(baseEnv ? { baseEnv } : {}),
+        ...(baseEnv ? { baseEnv, needs: () => (svc.dir ? moduleNeeds(svc.dir, { env: baseEnv, cwds: [svc.cwd], texts: [svc.check, svc.prepare, svc.start].filter(Boolean) }) : []) } : {}),
         env: {
           DODD_HOME: workspace,
           DODD_SERVICE_TOKEN: token,

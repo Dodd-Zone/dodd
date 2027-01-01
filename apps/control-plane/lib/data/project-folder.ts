@@ -4,20 +4,16 @@
 // to the file as the page read it. Only the route of the dashboard's own page calls this; there is no tool or CLI.
 
 import "server-only";
-import fs from "node:fs";
 import path from "node:path";
-import { isMachinePath, readMachineRegistry, readProjectDocuments, writeMachineRegistry, type MachineRegistry } from "@dodd/core-lib/project-identity";
-import { createProjectContextService } from "@dodd/project-context";
+import { readMachineRegistry, readProjectDocuments, writeMachineRegistry, type MachineRegistry } from "@dodd/core-lib/project-identity";
+import { createProjectContextService, folderAt, folderBehind, folderMeets } from "@dodd/project-context";
 import { WORKSPACE_ROOT } from "@/lib/config";
-import { isNetworkOrDevicePath } from "@/lib/data/fs-browse";
 import { invalid, ProjectSettingsError } from "@/lib/project-settings-form";
 
 /** `repo`: a repository of project.yaml, or null for the project's further folders. One of `add` and `remove`. */
 export interface FolderChange { revision: string | null; repo: string | null; add: string | null; remove: string | null }
 
 const MAX_FOLDERS = 100;
-/** The longest path the registry holds. */
-const MAX_PATH = 1000;
 const changed = () => new ProjectSettingsError(409, "The settings of this computer changed since this page was read. Reload it.", undefined, "changed");
 const refuse = (message: string) => invalid([{ field: "folder", message }]);
 
@@ -32,38 +28,16 @@ export function readFolderChange(body: unknown): FolderChange {
   return { revision: b.revision as string | null, repo: b.repo as string | null, add, remove };
 }
 
-/** A typed folder as the whole path of a folder that is there, on this computer. */
-function folderAt(typed: string): string {
-  const text = typed.trim().replace(/^"([^"]*)"$/, "$1");
-  if (/[\r\n\u0085\u2028\u2029]/.test(text)) throw refuse("A path with a line break in it can't be set.");
-  if (text.length > MAX_PATH) throw refuse(`A path longer than ${MAX_PATH} characters can't be set.`);
-  if (isNetworkOrDevicePath(text)) throw refuse("A folder on a network share or a device path can't be set.");
-  if (!isMachinePath(text)) throw refuse("Write the whole path of a folder on this computer.");
-  let there = false;
-  try {
-    there = fs.statSync(text).isDirectory();
-  } catch {
-    // no such path, or one that can't be read
-  }
-  if (!there) throw refuse("There is no folder there.");
-  return path.resolve(text);
+function checkedFolder(typed: string): string {
+  const at = folderAt(typed);
+  if ("refused" in at) throw refuse(at.refused);
+  return at.folder;
 }
 
 const same = (a: string, b: string) => {
   const fold = (p: string) => (process.platform === "win32" ? path.resolve(p).toLowerCase() : path.resolve(p));
   return fold(a) === fold(b);
 };
-
-/** The folder behind a path, as the lookup by path compares it; null when it isn't there. */
-function behind(dir: string): string | null {
-  try {
-    const real = fs.realpathSync.native(dir);
-    return process.platform === "win32" ? real.toLowerCase() : real;
-  } catch {
-    return null;
-  }
-}
-const within = (outer: string, inner: string) => inner === outer || inner.startsWith(outer.endsWith(path.sep) ? outer : outer + path.sep);
 
 /**
  * A path in a folder of two projects, or of two repositories, finds neither. So a new folder is refused when it is the
@@ -77,15 +51,15 @@ function free(key: string, repo: string | null, folder: string): void {
   } catch {
     throw refuse("The folders of the other projects can't be read now, so nothing was saved.");
   }
-  const mine = behind(folder)!;
+  const mine = folderBehind(folder)!;
   for (const other of roots) {
-    const theirs = behind(other.dir);
+    const theirs = folderBehind(other.dir);
     if (!theirs) continue;
     if (other.key === key) {
       if (repo !== null && other.repoId && other.repoId !== repo && theirs === mine) throw refuse(`The repository ${other.repoId} has this folder already. Each repository needs its own.`);
       continue;
     }
-    const how = theirs === mine ? "is a folder of" : within(theirs, mine) ? "lies inside a folder of" : within(mine, theirs) ? "has inside it a folder of" : null;
+    const how = folderMeets(mine, theirs);
     if (how) throw refuse(`This folder ${how} the project ${other.name} (${other.key}). A session there could belong to either, so nothing was saved.`);
   }
 }
@@ -105,7 +79,7 @@ export function setProjectFolder(key: string, change: FolderChange): void {
   const projects = (registry.projects ??= {});
   const project = (projects[key] ??= {});
   const repo = change.repo;
-  const folder = change.add === null ? null : folderAt(change.add);
+  const folder = change.add === null ? null : checkedFolder(change.add);
   if (folder !== null) free(key, repo, folder);
   if (repo !== null) {
     // An id such as "constructor" is a name of every object: only what the file itself holds counts.

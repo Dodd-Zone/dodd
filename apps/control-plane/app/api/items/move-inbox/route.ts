@@ -6,6 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
+import { splitFrontmatter as partsOf } from "@dodd/core-lib/frontmatter";
 import { readToWrite } from "@dodd/core-lib/read-to-write";
 import { archiveNote, noteTitleIn, splitFrontmatter, whyNotMoved } from "@dodd/tasks";
 
@@ -18,6 +19,7 @@ import { isCaptureKind, scaffoldItem, type ScaffoldResult } from "@/lib/capture"
 import { invalidateLinkCache } from "@/lib/links";
 import { processingCounts } from "@/lib/data/tasks";
 import { makeLogger } from "@/lib/logger";
+import { maskSecrets } from "@/lib/mask-secrets.mjs";
 
 const log = makeLogger("items");
 
@@ -69,9 +71,11 @@ export async function POST(req: Request) {
 
   let title: string;
   let note: ReturnType<typeof splitFrontmatter>;
+  let typed = "";
   try {
     const raw = readToWrite(srcAbs, `content/${id}`);
     note = splitFrontmatter(raw);
+    typed = partsOf(raw)?.yaml ?? "";
     title = shownTitle(noteTitleIn(raw, path.basename(id)), note.body).replace(/\s+/g, " ").trim() || slug;
   } catch (err) {
     const why = cantRead(id, err);
@@ -82,12 +86,12 @@ export async function POST(req: Request) {
 
   let result: ScaffoldResult;
   try {
-    result = scaffoldItem(toKind, { slug, title, domain: toDomain }, documentOf(title, note.body), { ...carried, title });
+    result = scaffoldItem(toKind, { slug, title, domain: toDomain }, documentOf(title, note.body), { ...carried, title }, typed);
   } catch (err) {
     const message = (err as Error).message;
     log.warn(`move-inbox failed`, { id, toKind, error: message });
     const status = message.startsWith("forbidden") ? 403 : message.startsWith("already exists") ? 409 : 400;
-    return NextResponse.json({ error: message }, { status });
+    return NextResponse.json({ error: maskSecrets(message) }, { status });
   }
 
   let archivedAs: string;

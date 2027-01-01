@@ -23,8 +23,8 @@ export const MANIFEST_FILE = 'dodd-release.json';
 export const RECEIPT_FILE = '.dodd-release-receipt.json';
 export const CORE_REPO = 'Dodd-Zone/dodd';
 export const CORE_NAME = 'dodd-core';
-/** Platforms the release builds (owner decision Q2). Others build on demand. */
-export const PLATFORMS = Object.freeze(['win32-x64', 'linux-x64', 'darwin-arm64']);
+/** Platforms the release builds (owner decision Q2; Macs with Intel since December 28, 2026). Others build on demand. */
+export const PLATFORMS = Object.freeze(['win32-x64', 'linux-x64', 'darwin-arm64', 'darwin-x64']);
 export const NEXT_BUILD_ID = 'apps/control-plane/.next/BUILD_ID';
 const MODES = new Set(['0644', '0755']);
 const ROOT_ONLY = new Set([MANIFEST_FILE, RECEIPT_FILE]);

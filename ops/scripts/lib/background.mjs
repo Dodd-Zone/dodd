@@ -14,13 +14,15 @@
 // (dashboard-ownership.mjs) it holds the OS identity of a process: a pid alone proves nothing.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, wholeEnv } from '../../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
+import { windowsPowerShell } from '../../../packages/core-lib/src/program-paths.mjs';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
 import { writeReceiptAtomic } from './update-receipts.mjs';
+import { probeMcp } from '../../../packages/core-lib/src/service-health.mjs';
 import { listening } from './action-runtime.mjs';
-import { chainTo, inspectDashboardOwner, liveDashboardClaim, processSnapshot, sameProcess } from './dashboard-ownership.mjs';
+import { chainTo, inspectDashboardOwner, inspectLeftWeb, liveDashboardClaim, processSnapshot, sameProcess, unseenOwnerHint } from './dashboard-ownership.mjs';
 import { logDirOf, startLogs, tailLines } from './start-log.mjs';
 
 export const backgroundFile = (ws) => path.join(ws, '.dodd', 'run', 'background.json');
@@ -190,12 +192,14 @@ export async function askDashboard(ws, port, { timeoutMs = 5000 } = {}) {
 }
 
 /**
- * This workspace's dashboard before a start: { state, port?, pid? }.
+ * This workspace's dashboard before a start: { state, port?, pid?, background? } (`background`: a background start's runner, seen alive, says so).
  *   running    it answers on `port` (`answers`), or its launcher provably owns a listener there that does not
  *   elsewhere  its launcher runs on another port
  *   starting   its launcher runs, but nothing answers yet
+ *   left       its launcher was killed, and its web server still has the port
  *   silent     what has the port did not answer in time: a busy dashboard, or another program
  *   other      another workspace's dashboard has the port; foreign: another program has it
+ *   mcp        a Dodd MCP server has it, of this workspace or another one
  *   free       nothing of the above
  */
 export async function dashboardState(ws, port) {
@@ -208,38 +212,50 @@ export async function dashboardState(ws, port) {
     return liveDashboardClaim(ws);
   };
   if (await listening(port)) {
+    let left = null;
+    try { left = inspectLeftWeb(ws, port); } catch { /* unproven: not ours */ }
+    if (left) {
+      const runner = claims()?.runner; // it ends that web server and starts again
+      return runner ? { state: 'starting', port, pid: runner.pid, background: true } : { state: 'left', port, pid: left.root };
+    }
     const answer = await askDashboard(ws, port);
     if (answer?.ours) return { state: 'running', port, pid: answer.pid, answers: true };
     let proof = null;
     try { proof = inspectDashboardOwner(ws, port); } catch { /* unproven: not ours */ }
     if (proof) return { state: 'running', port, pid: proof.root };
     const claim = claims();
-    if (claim && claim.port !== port) return { state: 'elsewhere', port: claim.port };
-    if (answer?.silent) return claim ? { state: 'starting', port, pid: (claim.runner ?? claim.owner).pid } : { state: 'silent', port };
-    return { state: answer ? 'other' : 'foreign', port };
+    if (claim && claim.port !== port) return { state: 'elsewhere', port: claim.port, background: !!claim.runner };
+    if (answer?.silent) return claim ? { state: 'starting', port, pid: (claim.runner ?? claim.owner).pid, background: !!claim.runner } : { state: 'silent', port };
+    if (answer) return { state: 'other', port };
+    const mcp = await probeMcp(port, ws, { timeoutMs: 2000 });
+    return { state: mcp.live || mcp.state === 'foreign' ? 'mcp' : 'foreign', port };
   }
   const claim = claims();
   if (!claim) return { state: 'free' };
-  return claim.port === port ? { state: 'starting', port, pid: (claim.runner ?? claim.owner).pid } : { state: 'elsewhere', port: claim.port };
+  const background = !!claim.runner;
+  return claim.port === port ? { state: 'starting', port, pid: (claim.runner ?? claim.owner).pid, background } : { state: 'elsewhere', port: claim.port, background };
 }
 
 /**
  * Before any start: null to go on, or the exit code after saying why nothing was started.
  * 0: this workspace's dashboard already runs on that port; 2: something is in the way.
- * A launcher that is on its way out (an update stops, then starts at once) gets `graceMs` to finish.
+ * A launcher that is on its way out (an update stops, then starts at once) gets `graceMs` to finish, and so does what a killed one left.
  */
 export async function alreadyRunning(ws, port, { graceMs = 20_000, say = console.log, warn = console.error } = {}) {
   const url = (p) => `http://localhost:${p}`;
   const end = Date.now() + graceMs;
   let found = await dashboardState(ws, port);
-  while (found.state === 'starting' && Date.now() < end) { await delay(500); found = await dashboardState(ws, port); }
+  while (['starting', 'left'].includes(found.state) && Date.now() < end) { await delay(500); found = await dashboardState(ws, port); }
+  const hint = () => (found.background ? '' : unseenOwnerHint(ws));
   switch (found.state) {
     case 'free': clearLeftovers(ws); return null;
     case 'running': say(`Dodd already runs for this workspace: ${url(port)}. Nothing was started. To restart it: dodd start --restart`); return 0;
-    case 'elsewhere': warn(`Dodd already runs for this workspace on another port: ${url(found.port)}. Nothing was started. Stop it first: dodd stop --port ${found.port}`); return 2;
-    case 'starting': warn(`Dodd is already starting for this workspace (launcher pid ${found.pid}), but ${url(port)} does not answer yet. Nothing was started. Wait for it, or stop it: dodd stop --port ${port}`); return 2;
-    case 'other': warn(`Port ${port} serves the Dodd dashboard of another workspace. Nothing was started. Pick another port: dodd start --port <n>`); return 2;
+    case 'elsewhere': warn(`Dodd already runs for this workspace on another port: ${url(found.port)}. Nothing was started. Stop it first: dodd stop --port ${found.port}${hint()}`); return 2;
+    case 'starting': warn(`Dodd is already starting for this workspace (launcher pid ${found.pid}), but ${url(port)} does not answer yet. Nothing was started. Wait for it, or stop it: dodd stop --port ${port}${hint()}`); return 2;
+    case 'left': warn(`The main process of this workspace's Dodd was killed, and its web server (pid ${found.pid}) still holds port ${port}. Nothing was started. End it, then start again: dodd stop --port ${port}`); return 2;
+    case 'other': warn(`Port ${port} serves the Dodd dashboard of another workspace. Nothing was started. Pick another port: dodd start --port <n>, or DODD_DASHBOARD_PORT`); return 2;
     case 'silent': warn(`Port ${port} is in use, but what has it did not answer in time. It can be a Dodd dashboard that is busy or still starting, or another program. Nothing was started. Wait a moment and try again, or pick another port: dodd start --port <n>`); return 2;
+    case 'mcp': warn(`Port ${port} serves a Dodd MCP server, so the dashboard can't have it. Nothing was started. Pick another port for the dashboard: dodd start --port <n>, or DODD_DASHBOARD_PORT. DODD_MCP_PORT moves an MCP server`); return 2;
     default: warn(`Port ${port} is used by another program, not by Dodd. Nothing was started. Stop that program, or pick another port: dodd start --port <n>`); return 2;
   }
 }
@@ -428,13 +444,14 @@ if ($runner.HasExited) { exit $runner.ExitCode }`;
 
 /** Start the runner: { child, pid() }. `child` ends with the runner's exit code; on Windows it is the helper above it. */
 function startRunner({ ws, args, env }) {
+  // The runner is Dodd starting itself, and on Windows the helper hands its own environment on.
   const own = { ...env, DODD_RUNNER_START: JSON.stringify(args) };
   if (process.platform !== 'win32') {
-    const child = spawn(process.execPath, [RUNNER], { cwd: ws, env: own, detached: true, stdio: 'ignore' });
+    const child = spawn(process.execPath, [RUNNER], { cwd: ws, env: wholeEnv(own), detached: true, stdio: 'ignore' });
     return { child, pid: () => child.pid };
   }
-  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', HELPER], { cwd: ws, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
-    env: { ...own, DODD_STARTER_PID: String(process.pid), DODD_RUNNER_NODE: process.execPath, DODD_RUNNER_LINE: `"${RUNNER}"` } });
+  const child = spawn(windowsPowerShell(), ['-NoProfile', '-NonInteractive', '-Command', HELPER], { cwd: ws, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
+    env: wholeEnv({ ...own, DODD_STARTER_PID: String(process.pid), DODD_RUNNER_NODE: process.execPath, DODD_RUNNER_LINE: `"${RUNNER}"` }) });
   let told = '';
   child.stdout?.on('data', (d) => { told += d; });
   return { child, pid: () => Number(/^(\d+)\r?\n/.exec(told)?.[1]) || null };

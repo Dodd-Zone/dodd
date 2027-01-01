@@ -7,8 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import * as ownership from './lib/dashboard-ownership.mjs';
+import { alreadyRunning, dashboardState } from './lib/background.mjs';
+import { collectStatus } from './lib/status-command.mjs';
 import { ownerFile, parseNetstatListeners, processSnapshot, proveDashboardOwner, recheckDashboardOwner, registerDashboardOwner, sameProcess, terminateOwnedDashboard } from './lib/dashboard-ownership.mjs';
 import { freePort } from './lib/free-port.mjs';
+import { place } from '../../packages/core-lib/src/lock-owner.mjs';
 import { readJson, writeJsonAtomic } from '../../packages/core-lib/src/scheduler-lease.mjs';
 import { installContractPack } from '../../packages/core-lib/src/fixtures/contract-pack-fixture.mjs';
 import { processIdentity } from './pack-services.mjs';
@@ -244,6 +248,89 @@ try {
     check('stopping that dashboard then stops them', done.status === 0 && await until(() => !alive(service)) && !fs.existsSync(state), done.output);
     await cleanup(a); await cleanup(service);
   }
+  // The web server that stays when Dodd's main process is killed. First what must never happen: a program that isn't
+  // surely this Dodd's is never ended, whatever its number, name, port or start. Real programs, the real stop.
+  {
+    const ws = workspace('left-web'), other = workspace('left-web-other'), port = await freePort(), away = await freePort(), third = await freePort();
+    const gone = spawnSync(process.execPath, ['-e', ''], { windowsHide: true }).pid;
+    const file = path.join(ws, '.dodd/run/role-web.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const stranger = launch([FIXTURE, 'listener', ws, String(port), 'next-server start-dashboard']);
+    const beside = launch([FIXTURE, 'listener', ws, String(away), 'next-server']);
+    // In the process group of this test, so it leads none.
+    const member = spawn(process.execPath, [FIXTURE, 'listener', ws, String(third), 'next-server'], { stdio: 'ignore', windowsHide: true });
+    children.add(member);
+    check('strangers listen', await until(async () => await listening(port) && await listening(away) && await listening(third)));
+    const birth = (pid) => processSnapshot().get(pid)?.birth;
+    const right = { role: 'web', kind: 'web', pid: stranger.pid, birth: birth(stranger.pid), at: place(), workspace: ws, port, supervisorPid: gone, startedAt: new Date().toISOString(), verifiable: false };
+    const never = [
+      ['no record at all', null],
+      ['a record that an older Dodd wrote, without a start', { ...right, birth: undefined }],
+      ['the number of a web server that ended, now a stranger\'s', { ...right, birth: `${right.birth}1` }],
+      ['a web server that ended', { ...right, pid: gone }],
+      ['a record from another computer or container', { ...right, at: place().replace(os.hostname(), 'another-host') }],
+      ['a record that doesn\'t say where it was written', { ...right, at: undefined }],
+      ['a record that came with a copied folder', { ...right, workspace: other }],
+      ['a record for another port', { ...right, port: away }],
+      ['a record of another service', { ...right, role: 'mcp', kind: 'mcp' }],
+      ['a web server that doesn\'t hold the port: a stranger does', { ...right, pid: beside.pid, birth: birth(beside.pid) }],
+      ['a program on the port that leads no group of its own', { ...right, pid: member.pid, birth: birth(member.pid), port: third }, third],
+      ['a web server whose launcher still runs', { ...right, supervisorPid: process.pid }],
+      ['a damaged record', { pid: stranger.pid }],
+    ];
+    for (const [name, rec, asked = port] of never) {
+      if (rec) writeJsonAtomic(file, rec); else fs.rmSync(file, { force: true });
+      const res = await stop(ws, asked);
+      check(`never ended: ${name}`, res.status === 2 && await listening(port) && await listening(away) && await listening(third) && [stranger, beside, member].every(alive), res.output);
+    }
+    for (const child of [stranger, beside, member]) if (child !== member) await cleanup(child); else child.kill();
+    // The proof on made-up processes: a second owner of the port, and a stop that is asked from inside.
+    const P = 200, web = { ...row(P, 1, 'web', 5), pgid: P }, server = { ...row(201, P, 'server', 6), pgid: P }, own = { ...row(202, P, 'agent', 7), pgid: 202 };
+    const input = { record: { ...right, pid: P, birth: 'web', supervisorPid: 150 }, workspace: ws, port, listeners: [201], rows: new Map([[P, web], [201, server], [202, own]]), callerPid: 999 };
+    const prove = (changed = {}) => ownership.proveLeftWeb({ ...input, ...changed });
+    check('left web server: proven with what is in its group, and nothing that has a group of its own', prove()?.root === P && prove().targets.map((t) => t.pid).join() === '200,201', JSON.stringify(prove()));
+    const { record } = input;
+    for (const [name, changed] of [['a record of another workspace', { record: { ...record, workspace: other } }], ['a record of another port', { record: { ...record, port: away } }], ['one that left its group', { rows: new Map([[P, { ...web, pgid: 100 }], [201, server]]) }],
+      ['another program on the same port', { listeners: [201, 300] }], ['nobody on the port', { listeners: [] }], ['asked from inside its group', { callerPid: 201 }], ['asked by a program it started', { callerPid: 202 }],
+      ['a launcher that runs on', { rows: new Map([[150, row(150, 1, 'launcher', 4)], [P, { ...web, ppid: 150 }], [201, server]]) }]])
+      check(`left web server: ${name} refuses`, prove(changed) === null);
+  }
+  // The real thing: the launcher is killed. The web server ends by itself; one that doesn't is what `dodd stop` ends.
+  for (const [mode, extra, name] of [['production', [], 'a web server'], ['production', ['ignore-term'], 'a web server that is deaf to SIGTERM'], ['left', [], 'a web server that stays']]) {
+    if (mode === 'left' && process.platform === 'win32') continue; // no proof there: it is refused, as before
+    const ws = workspace(`killed-${mode}-${extra.length}`), port = await freePort();
+    const launcher = launch([FIXTURE, mode, ws, String(port), ...extra]);
+    const role = () => readJson(path.join(ws, '.dodd/run/role-web.json'));
+    check(`${name} runs`, await until(async () => /programs \d+/.test(launcher.output) && role() && await listening(port)), launcher.output);
+    const [, first, second, mark, args] = /programs (\d+) (\d+) mark (\S+) args (\d+)/.exec(launcher.output), inGroup = Number(first), ownGroup = Number(second);
+    check(`${name}: what it starts gets neither the mark nor the argument`, mode === 'left' || (mark === 'none' && args === '0'), launcher.output);
+    const web = role().pid, rowsNow = processSnapshot(), lives = (pid) => sameProcess(rowsNow.get(pid), processSnapshot().get(pid));
+    try {
+      const running = await stop(workspace(`asks-${mode}-${extra.length}`), port);
+      check(`${name}: a stop for another workspace leaves it alone while it runs`, running.status === 2 && lives(web), running.output);
+      const from = Date.now();
+      process.kill(launcher.pid, 'SIGKILL');
+      if (mode === 'left') {
+        await until(() => !alive(launcher));
+        check(`${name}: still there a second later`, !await until(async () => !await listening(port), 1000));
+        const wrong = await stop(workspace('left-asks-after'), port);
+        check(`${name}: a stop for another workspace leaves it alone when its launcher is gone, too`, wrong.status === 2 && lives(web) && await listening(port), wrong.output);
+        const shown = await collectStatus({ ws, port, strategy: 'dev', env: {} }), said = [];
+        check(`${name}: dodd status says that no Dodd runs, and what to do`, !shown.running && shown.state === 'stopped' && shown.note?.includes(`web server (pid ${web}) still holds the port`) && shown.note.includes(`dodd stop --port ${port}`), JSON.stringify(shown));
+        check(`${name}: a start refuses and names the command`, await alreadyRunning(ws, port, { graceMs: 0, say: (l) => said.push(l), warn: (l) => said.push(l) }) === 2 && said.length === 1 && said[0].includes(`pid ${web}`) && said[0].includes(`dodd stop --port ${port}`), said.join('\n'));
+        const res = await stop(ws, port);
+        check(`${name}: dodd stop ends it and frees the port`, res.status === 0 && /main process of this Dodd was killed/.test(res.output) && !await listening(port), res.output);
+        check(`${name}: then a start goes on`, (await dashboardState(ws, port)).state === 'free' && await alreadyRunning(ws, port, { graceMs: 0 }) === null);
+      } else check(`${name} ends with its killed launcher and frees the port`, await until(async () => !lives(web) && !await listening(port), 15_000), `${Date.now() - from} ms`);
+      if (process.platform !== 'win32') {
+        if (extra.length) check(`${name}: what is in its group ends too, also deaf to SIGTERM`, await until(() => !lives(inGroup)));
+        check(`${name}: a program with a group of its own runs on, as after a normal stop`, lives(ownGroup));
+      }
+    } finally {
+      for (const pid of [web, inGroup, ownGroup]) if (rowsNow.has(pid) && lives(pid)) process.kill(pid, 'SIGKILL');
+    }
+  }
+  check('strangers outlive all of that', alive(sentinel) && await listening(sentinelPort));
   // Localized Windows netstat states can span two words (e.g. "EN ATTENTE", "A ESCUTAR"); empty tables signal fallback.
   {
     const sample = [

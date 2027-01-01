@@ -72,6 +72,8 @@ export const WorkspaceConfigSchema = z
             /** Why the job is set the way it is here, usually why it is switched off ("costs
              *  ~$3 a run; inbound-fetch replaces it"). Shown on System > Jobs; set there. */
             note: z.string().optional(),
+            /** Names of environment variables this job needs that its module does not name (names only, never values). */
+            secrets: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "the name of an environment variable")).optional(),
             agent: z.object({
               harness: z.enum(["claude-code", "codex"]),
               model: z.string().min(1).optional(),
@@ -122,6 +124,9 @@ export const WorkspaceConfigSchema = z
       })
       .strict()
       .optional(),
+    /** `notFailures`: answers of a command that are no failure (docs/configuration.md). A broken entry is skipped and
+     *  named by validate-cli.ts and doctor; it never fails the file. */
+    lessons: z.object({ notFailures: z.unknown().optional() }).strict().nullish(),
     /** Model advisor overrides (docs/configuration.md, "advisor.models"). */
     advisor: z
       .object({
@@ -252,10 +257,16 @@ export function resolveModuleConfig(
 }
 
 /** Effective enabled for one job: workspace override, else the definition default; fail closed for Claude jobs. */
-export function effectiveEnabled(cfg: JobConfig, ws: LoadedWorkspaceConfig): boolean {
+export function effectiveEnabled(cfg: Pick<JobConfig, "name" | "runner" | "enabled">, ws: LoadedWorkspaceConfig): boolean {
   if (ws.error) return cfg.runner === "claude" ? false : cfg.enabled;
   const override = ws.config.jobs?.[cfg.name]?.enabled;
   return override ?? cfg.enabled;
+}
+
+/** Is the job in the lists here? One for the maintainers of Dodd is while it is on, so that nothing runs unseen, and once
+ *  dodd.config.yaml says anything about it, also that it is off. Only the lists ask this: the scheduler goes by effectiveEnabled alone. */
+export function isListedJob(cfg: Pick<JobConfig, "name" | "audience" | "runner" | "enabled">, ws: LoadedWorkspaceConfig): boolean {
+  return cfg.audience !== "maintainer" || ws.config.jobs?.[cfg.name] !== undefined || effectiveEnabled(cfg, ws);
 }
 
 /** One text setting of a job (jobs.<name>.<key>), or null. Ignored when the file is broken. */

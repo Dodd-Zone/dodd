@@ -8,6 +8,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+import { place, processBirth } from "@dodd/core-lib/lock-owner";
 import {
   clearContentIndexCache,
   contentPayload,
@@ -230,8 +231,15 @@ try {
   const lock = dbFile + ".lock";
   writeFileSync(lock, JSON.stringify({ pid: process.pid, started: Date.now() - 300000 }));
   assert.throws(() => rebuildContentIndex(root), /being refreshed/);
-  assert.throws(() => searchContent(root, { query: "newword" }), /being refreshed/);
-  rmSync(lock);
+  assert.throws(() => searchContent(root, { query: "newword" }), /being refreshed \(process \d+\).*in another container that shares the folder, it is safe to delete \.dodd\/index\/content\.db\.lock/);
+  // The number is another process's now: the one that took the lock started at another time.
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, started: Date.now(), birth: processBirth(process.pid) }));
+  assert.throws(() => rebuildContentIndex(root), /being refreshed/);
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, started: Date.now(), birth: "another start", at: "linux another-host pid:[1]" }));
+  assert.throws(() => rebuildContentIndex(root), /being refreshed/, "a living holder in another container can have this number");
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, started: Date.now(), birth: "another start", at: place() }));
+  rebuildContentIndex(root);
+  assert.equal(fs.existsSync(lock), false);
   const oversize = write("missions/big.md", Buffer.alloc(MAX_FILE_BYTES + 1));
   assert.throws(() => readContent(root, "content/missions/big.md"), /maximum size/);
   rmSync(stampFile);
@@ -1436,7 +1444,9 @@ try {
     await assert.rejects(() => rebuildContentIndexAsync(g1Root), /being refreshed/);
     await assert.rejects(() => searchContentAsync(g1Root, { query: "alphaPeriodicTok" }), /being refreshed/);
     assert.equal(fs.existsSync(g1Lock), true);
-    rmSync(g1Lock);
+    writeFileSync(g1Lock, JSON.stringify({ pid: process.pid, started: Date.now(), birth: "another start" }));
+    await rebuildContentIndexAsync(g1Root);
+    assert.equal(fs.existsSync(g1Lock), false);
 
     // 14c. 24-hour periodic refresh on a populated index (reset=false, full=true) for BOTH sync and async:
     //      must re-index existing rows without UNIQUE constraint failures, reflect same-mtime edits,

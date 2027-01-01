@@ -14,7 +14,7 @@ import { inScope, storedProject, type ProjectKeyOf, type WorkScope, type WorkTas
 export const COUNT_DAYS = 14;
 
 /** The kinds whose decided items are the "Decisions" of a project. */
-const DECIDED_KINDS = new Set(["question", "candidate", "lesson", "update"]);
+const DECIDED_KINDS = new Set(["question", "round", "candidate", "lesson", "update"]);
 
 export interface CountSeries {
   /** null: nothing of the source could be read. */

@@ -9,6 +9,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
+import { coreRulesText } from "../../core-lib/src/core-rules.mjs";
 import { selftestEnv } from "../../core-lib/src/test-env.mjs";
 import {
   CAPS,
@@ -57,7 +58,7 @@ import {
 } from "./proposals.mjs";
 import { healthProblemCount, instructionFiles, knowledgeHealth, parseKnownIssues } from "./health.mjs";
 import { maintenanceReview, renderMaintenanceReview, reviewFindingCount, similarGroups } from "./review.mjs";
-import { triggerLint } from "./store.mjs";
+import { today, triggerLint } from "./store.mjs";
 
 const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "plugins", "dodd", "hooks", "lessons-hook.mjs");
 
@@ -284,7 +285,8 @@ fs.mkdirSync(path.join(ws, "content", "vault", "lessons", "_template"), { recurs
   for (let i = 0; i < 12; i++) writeLesson(imp, `always-${i}`, { category: "behaviour", always: true, triggers: {}, summary: "s".repeat(230) });
   const said = runHook("session-start", { session_id: "imp-1", cwd: imp, source: "startup" }, { DODD_CLAUDE_JSON: cj }).out?.hookSpecificOutput?.additionalContext ?? "";
   const shown = said.match(/^- Title always-/gm)?.length ?? 0;
-  check("the warning about missing instructions stands before the session's other lines", said.includes("Warning: this workspace's CLAUDE.md") && said.indexOf("Warning: this workspace's CLAUDE.md") < said.indexOf("session_id: imp-1"), said);
+  check("the warning about missing instructions stands before the session's other lines", said.includes("Warning: CLAUDE.md here imports") && said.indexOf("Warning: CLAUDE.md here imports") < said.indexOf("session_id: imp-1"), said);
+  check("the warning names what those files bring, not Dodd's own rules, and the whole way back after a No", said.includes("a pack's rules") && !/core Dodd instructions/.test(said) && said.includes("External CLAUDE.md includes") && said.includes("Check with /memory."), said);
   check("a session start says how many always-on lessons didn't fit, and where they are", shown > 0 && said.includes(`(Always-on lessons that didn't fit here: ${12 - shown}. They are in content/vault/lessons`), said);
   fs.writeFileSync(cj, JSON.stringify({ projects: { [imp]: { hasClaudeMdExternalIncludesApproved: true } } }));
   check("approved imports are fine", !externalImportsUnapproved(imp, { claudeJson: cj }));
@@ -659,6 +661,38 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("the intake turns a failure in 3 sessions into a candidate, with no log at all", c1.facts === 2 && factItems.length === 2 && factItems.some((i) => i.draft.triggers?.tools?.[0] === "^Bash$"), JSON.stringify(factItems.map((i) => i.draft)));
   check("a facts candidate is offered once", runIntake(wf, { memDir: null }).facts === 0);
   check("a facts candidate is a valid draft", factItems.every((i) => validateCandidate(i.draft).length === 0));
+
+  // The trigger it drafts is one that the hook asks for lessons at (hooks.json), whatever the tool is called; else it has none and says so.
+  const hooked = new RegExp(JSON.parse(fs.readFileSync(path.join(path.dirname(HOOK), "hooks.json"), "utf8")).hooks.PreToolUse.map((h) => h.matcher).find((m) => m.includes("mcp__")));
+  let made = 0;
+  const draftFor = (tool, kind = "errors") => {
+    const w = makeWorkspace(`facts-tool-${++made}`);
+    for (const s of ["a", "b", "c"]) {
+      const dir = factsDir(w, `${s.repeat(8)}-1111-2222-3333-444455556666`);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "facts.jsonl"), `${JSON.stringify({ v: 1, at: new Date().toISOString(), session: path.basename(dir), errors: [], denied: [], [kind]: [{ tool, sig: "It broke", n: 1 }] })}\n`);
+    }
+    runIntake(w, { memDir: null });
+    const [item] = readQueue(w).items;
+    return { w, item, dead: maintenanceReview(w, { memDir: null }).queue.deadDrafts.length };
+  };
+  for (const tool of ["Bash", "PowerShell", "Grep", "WebFetch", "mcp__made-up__get.item", "mcp__plugin_x_y__do_it"]) {
+    const { item, dead } = draftFor(tool);
+    const [re] = item.draft.triggers?.tools ?? [];
+    check(`a facts candidate for ${tool} keeps its tool trigger`, hooked.test(tool) && new RegExp(re).test(tool) && !new RegExp(re).test(`${tool}x`) && !dead && !/without a trigger/.test(item.why), JSON.stringify(item));
+  }
+  for (const tool of ["exec_command", "shell_command", "shell"]) {
+    const { item } = draftFor(tool);
+    check(`a failure of Codex's ${tool} gets the trigger of the name that its hook gives: Bash`, item.draft.triggers?.tools?.[0] === "^Bash$" && !/trigger/.test(item.why), JSON.stringify(item));
+  }
+  for (const [tool, kind] of [["Edit"], ["Edit", "denied"], ["Write"], ["MultiEdit"], ["Read"], ["WebSearch"], ["ReadMcpResourceTool"], ["ListMcpResourcesTool"], ["read_mcp_resource"], ["call_mcp_tool"], ["unknown"], ["write_stdin"], ["odd.tool+(x)[1]$"]]) {
+    const { w, item, dead } = draftFor(tool, kind);
+    check(`a facts candidate for ${tool}${kind ? ` (${kind})` : ""} has no dead trigger, and says so`, !hooked.test(tool) && !item.draft.triggers && !dead && item.why.includes(`before a call of ${tool}. It reaches a session only with one`), JSON.stringify(item));
+    if (tool !== "Edit" || kind) continue;
+    const { file } = acceptCandidate(w, item.cid, { triggers: { prompt: ["made up"] } });
+    check("a trigger can be added when it is accepted", /made up/.test(fs.readFileSync(file, "utf8")));
+    check("then the lesson doesn't say that it has no trigger", !/has no trigger|until you add one/.test(fs.readFileSync(file, "utf8")));
+  }
 }
 
 // ---- the checkpoint hook, end to end (T-0118 slice 5)
@@ -789,7 +823,7 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   const repDir = path.join(p, "content", "missions", "m4", "sessions", "2026-10-22-dodd-improvement-review");
   fs.mkdirSync(repDir, { recursive: true });
   fs.writeFileSync(path.join(repDir, "report.md"), `# Review\n${ideas([{ title: "Weekly digest of proposals", summary: "Summarise pending ideas weekly.", layer: "core" }])}`);
-  const c1 = runProposalsIntake(p);
+  const c1 = runProposalsIntake(p, { maxNewPerWeek: 100 }); // the later runs keep it; the limit itself: proposal-limit.selftest.mjs
   let q = readProposals(p);
   check("intake reads dodd:improve's session report.md", q.items.some((i) => i.draft.title === "Weekly digest of proposals" && i.source.kind === "report"));
   check("intake: similar ideas remain independent with a possible-duplicate hint", c1.added === 4 && c1.mentions === 0 && q.items.find((i) => i.draft.title === "Cache the brief!")?.possibleDuplicates.length === 1, JSON.stringify(c1));
@@ -1071,6 +1105,7 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("review: cleanup lists a session without a summary and an empty folder, not a review with its report", r.cleanup.noSummary.some((p) => p.includes("m-tagged")) && !r.cleanup.noSummary.some((p) => p.includes("old-review")) && r.cleanup.empty.some((p) => p.endsWith("m-tagged/evidence")), JSON.stringify(r.cleanup));
   const md = renderMaintenanceReview(r);
   check("review: counted and rendered", reviewFindingCount(r) >= 10 && /## Lessons/.test(md) && /## Cleanup candidates \(nothing is deleted\)/.test(md));
+  check("review: a memory link is quoted as code, so that it is no link of the report", md.includes("\n- feedback_a.md: `[[nowhere]]`\n"), md);
   const healthSection = md.split("## Knowledge health\n")[1]?.split("\n## Cleanup")[0] ?? "";
   check("review: the knowledge health section surfaces the former standalone checks", [
     "KI-001 Old bug", `${day}-invalid/summary.md`, "vault/learnings/missing/README.md",
@@ -1201,6 +1236,31 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   check("health: @-imports are followed, code blocks are not", instructionFiles(h).length === 2 && r.instructions.files.length === 2);
   check("health: MEMORY.md over its load limit", r.instructions.memoryIndex?.overLimit === true);
   check("health: the problem count adds up", healthProblemCount(r) >= 5);
+  const core = path.join(tmpRoot, "hcore");
+  fs.mkdirSync(core, { recursive: true });
+  fs.writeFileSync(path.join(core, "CLAUDE.core.md"), "# Dodd — AI Operations Center\n\nRule.\n");
+  const copy = path.join(h, ".claude", "rules", "dodd-core.md");
+  fs.mkdirSync(path.dirname(copy), { recursive: true });
+  const at = (text) => {
+    fs.rmSync(copy, { force: true });
+    if (text !== null) fs.writeFileSync(copy, text);
+    return knowledgeHealth(h, { now: Date.parse("2026-10-23"), memDir, core });
+  };
+  const good = coreRulesText(fs.readFileSync(path.join(core, "CLAUDE.core.md"), "utf8"));
+  const fine = at(good);
+  check("health: a current copy of Dodd's rules is ok, and counted in what loads", r.instructions.coreRules === null && fine.instructions.coreRules === "ok" && fine.instructions.claudeBytes === r.instructions.claudeBytes + Buffer.byteLength(good) && healthProblemCount(fine) === healthProblemCount(r));
+  fs.writeFileSync(path.join(core, "package.json"), '{"version":"1.0.0"}');
+  const mdFile = path.join(h, "CLAUDE.md"), md = fs.readFileSync(mdFile, "utf8");
+  fs.writeFileSync(path.join(h, "mine.md"), "# Dodd — AI Operations Center\n\nMine.\n");
+  fs.writeFileSync(mdFile, [md, "@mine.md", ""].join("\n"));
+  const twice = at(good), theirs = at(null);
+  fs.writeFileSync(mdFile, md);
+  check("health: the owner's own version beside the copy is one problem", twice.instructions.coreRules === "twice" && healthProblemCount(twice) === healthProblemCount(r) + 1, twice.instructions.coreRules);
+  check("health: the owner's own version alone is not \"missing\"", theirs.instructions.coreRules === "ok", theirs.instructions.coreRules);
+  const cut = at("<!-- Dodd's own rules -->\n");
+  check("health: a copy with only its first line keeps the rules out, and is no problem", cut.instructions.coreRules === "ok" && healthProblemCount(cut) === healthProblemCount(r), cut.instructions.coreRules);
+  const states = [coreRulesText("# older\n", "0.9.0"), coreRulesText("# newer\n", "1.1.0"), `${good}mine\n`, null].map((text) => at(text));
+  check("health: an older, a newer, an edited and a missing copy are each one problem", states.map((s) => s.instructions.coreRules).join() === "stale,newer,edited,missing" && states.every((s) => healthProblemCount(s) === healthProblemCount(r) + 1), states.map((s) => s.instructions.coreRules).join());
 }
 
 // ---- frontmatter edits keep the file's layout
@@ -1221,6 +1281,52 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   const t = fs.readFileSync(f, "utf8");
   check("editFrontmatter keeps comments and the body", t.includes("# a comment") && t.includes("# inline") && t.endsWith("\n\nBody stays.\n") && t.includes("last_verified: 2026-10-23"), t);
   check("renderDoc writes frontmatter and body", renderDoc({ a: 1 }, "B").startsWith("---\na: 1\n---\n"));
+}
+
+// ---- an edit changes the lines of the fields it sets, and no other
+{
+  const w = makeWorkspace("header-as-typed");
+  const file = path.join(w, "content", "vault", "lessons", "typed", "README.md");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const day = today();
+  const typed = ["phone: 0105551234", "version: 1.10", "exp: 1e3", "hex: 0x1F", "time: 12:30", "day: 2026-12-28", "answer: yes", "nothing: null", 'agent: "007"',
+    "big: 12345678901234567890", "room: 0042   # as on the door", "", "# about the next", "nested:", "    zip: 01234", "    deep: {v: 2.50,  w: 1}", "list:", "- 1.10", "-   0x1F", "flow: [1.10,  007]", "words: |", "  one", "", "  two"];
+  const edited = (header, edit, eol = "\n") => {
+    fs.writeFileSync(file, ["---", ...header, "---", "", "Body stays.", ""].join(eol));
+    edit();
+    return fs.readFileSync(file, "utf8");
+  };
+  const wanted = (header, eol = "\n") => ["---", ...header, "---", "", "Body stays.", ""].join(eol);
+  const verify = () => verifyLesson(w, "typed");
+  for (const [name, eol] of [["LF", "\n"], ["CRLF", "\r\n"]]) {
+    const there = edited(["id: typed", "last_verified: 2026-01-01  # by hand", ...typed], verify, eol);
+    check(`verifying a lesson changes one value and leaves every other line as typed (${name})`, there === wanted(["id: typed", `last_verified: ${day}  # by hand`, ...typed], eol), there);
+    const added = edited(["id: typed", ...typed], verify, eol);
+    check(`a field that wasn't there is added below the others (${name})`, added === wanted(["id: typed", ...typed, `last_verified: ${day}`], eol), added);
+  }
+  const { cid } = addCandidate(w, { source: { kind: "migration", path: "typed" }, draft: { title: "Merge typed", summary: "s" } });
+  const merged = edited(["sources:", "  - 0105551234 # a call", "  - 12345678901234567890", ...typed], () => mergeCandidate(w, cid, "typed"));
+  check("a list that gets an item keeps the numbers and comments it had", merged.startsWith("---\nsources:\n  - 0105551234 # a call\n  - 12345678901234567890\n  - ") && merged.endsWith(wanted([...typed, `last_verified: ${day}`]).slice(3)), merged);
+  const moved = edited(["name: m", "description: |", "  long", "", "  words", ...typed], () => markMemoryMoved(file, "typed"));
+  check("a text of several lines is replaced whole, and the rest stays", moved.startsWith(["---", "name: m", "description: |", "  Moved to Dodd lesson typed: long", "", "  words", ...typed, "moved_to_lesson: typed", "---", ""].join("\n")), moved);
+  for (const [name, space] of [["no-break", "\u00a0"], ["wide", "\u3000"]]) {
+    const spaced = edited(["name: m", `description: text${space}`, "phone: 0105551234"], () => markMemoryMoved(file, "typed"));
+    check(`a text that ends with a ${name} space is replaced whole`, spaced.startsWith(["---", "name: m", `description: "Moved to Dodd lesson typed: text${space}"`, "phone: 0105551234", "moved_to_lesson: typed", "---", ""].join("\n")), JSON.stringify(spaced));
+  }
+  const braces = edited(["{phone: 0105551234, v: 1.10, last_verified: x}"], verify);
+  check("fields between braces keep their numbers", braces === wanted([`{phone: 0105551234, v: 1.10, last_verified: ${day}}`]), braces);
+  const other = edited(["last_verified: 0x1F", "hex: 0x1F"], () => editFrontmatter(file, (doc) => doc.set("last_verified", 5)));
+  check("a number that is replaced is written as the new one", other === wanted(["last_verified: 0x5", "hex: 0x1F"]), other);
+  const two = edited(["last_verified: x  # by hand", "between: [1.10,  007]", "hex: 0x1F"], () => editFrontmatter(file, (doc) => { doc.set("last_verified", "a longer text"); doc.set("hex", "y"); }));
+  check("two fields that change leave the line between them", two === wanted(["last_verified: a longer text  # by hand", "between: [1.10,  007]", "hex: y"]), two);
+  const small = edited(["{a: 1e3, last_verified: x}"], verify);
+  check("a decimal number between braces stays as typed", small === wanted([`{a: 1e3, last_verified: ${day}}`]), small);
+  const gone = edited(["a: 010 # a", "last_verified: x", "# about b", "b: 1.10"], () => editFrontmatter(file, (doc) => doc.delete("last_verified")));
+  check("a field that goes takes only its own line", gone === wanted(["a: 010 # a", "# about b", "b: 1.10"]), gone);
+  let said = "";
+  const broken = ["title: a: b", "phone: 0105551234"];
+  const kept = edited(broken, () => { try { verify(); } catch (e) { said = e.message; } });
+  check("a header that isn't valid YAML is refused and stays", /does not parse/.test(said) && kept === wanted(broken), said || kept);
 }
 
 // ---- a header above the limit is not edited, and an edit does not lead above it
@@ -1316,6 +1422,11 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
   fs.mkdirSync(path.join(content, "tasks"), { recursive: true });
   fs.writeFileSync(path.join(content, "tasks", "T-0001-x.md"), '---\nid: T-0001\nlinks: ["[[remote]]"]\n---\n');
   check("session home: a task's link finds its mission also when another mission is listed first", resolveSessionHome(ws, { sessionId: "cccc0002-0000-1111-2222-333344445555", task: "T-0001" }).home === "missions/remote");
+  const small = "cccc0003-0000-1111-2222-333344445555", smallRecord = path.join(ws, ".dodd", "presence", `${small}.json`);
+  fs.mkdirSync(path.dirname(smallRecord), { recursive: true });
+  fs.writeFileSync(smallRecord, JSON.stringify({ session: small, task: "t-0001" }));
+  check("session home: a presence record with the task's id in small letters finds the mission", resolveSessionHome(ws, { sessionId: small }).home === "missions/remote");
+  fs.rmSync(smallRecord);
   const linked = (...links) => {
     fs.writeFileSync(path.join(content, "tasks", "T-0001-x.md"), `---\nid: T-0001\nlinks:\n${links.map((l) => `  - "${l}"\n`).join("")}---\n`);
     return resolveSessionHome(ws, { sessionId: "cccc0002-0000-1111-2222-333344445555", task: "T-0001" }).home;
@@ -1336,6 +1447,7 @@ const sig = (o) => Object.entries(o).map(([k, v], i) => `${i === 0 ? "  - " : " 
 
 await import("./intake-integrity.selftest.mjs");
 await import("./intake-admission.selftest.mjs");
+await import("./proposal-limit.selftest.mjs");
 // ---- texts in other scripts than Latin
 {
   const ws = makeWorkspace("scripts"), transcriptPath = path.join(ws, "transcript.jsonl");
@@ -1351,6 +1463,38 @@ await import("./intake-admission.selftest.mjs");
   const ids = ["Проверяй резервную копию", "Не трогай чужие файлы", "Проверяй API", "Не меняй API", "先にテストを書く"].map(slugify);
   check("lessons with titles in other scripts have ids of their own", new Set(ids).size === ids.length && ids.every((id) => ID_RE.test(id)), ids.join());
   check("Latin titles keep their ids", ["Quote the path: it has spaces", "Prüfe die Tests", "404"].map(slugify).join() === "quote-the-path-it-has-spaces,pr-fe-die-tests,404");
+  fs.rmSync(ws, { recursive: true, force: true });
+}
+
+// ---- the checkpoint's task: a number from the tool calls is taken only when it is clear
+{
+  const ws = makeWorkspace("checkpoint-task"), transcriptPath = path.join(ws, "transcript.jsonl");
+  const put = (file, text) => (fs.mkdirSync(path.dirname(path.join(ws, file)), { recursive: true }), fs.writeFileSync(path.join(ws, file), text));
+  for (const m of ["alpha", "beta"]) put(`content/missions/${m}/README.md`, "---\ntype: mission\n---\n");
+  put("content/tasks/T-0001-a.md", "---\nlinks: [alpha]\n---\n");
+  put("content/tasks/T-0002-b.md", "---\nlinks: [beta]\nsessions: [linked-session]\n---\n");
+  const taken = (sessionId, ...commands) => {
+    put("transcript.jsonl", commands.map((command) => JSON.stringify({ message: { content: [{ type: "tool_use", name: "Bash", input: { command } }] } })).join("\n"));
+    const text = fs.readFileSync(writeCheckpoint(ws, { sessionId, transcriptPath }).file, "utf8");
+    return [/^task: (.*)$/m.exec(text)?.[1] ?? "none", /^home: content\/missions\/([^/]*)/m.exec(text)?.[1]].join();
+  };
+  const got = [taken("single-number", "cat T-0001", "grep T-0001"), taken("two-numbers", "cat T-0001", "cat T-0002"), taken("linked-session", "cat T-0001")];
+  // Taken once, the number stays while its task is there, and until something links the session. A number without a task never counts.
+  const later = [taken("single-number", "cat T-0002"), taken("two-numbers", "cat T-0002")];
+  put(".dodd/presence/with-presence.json", '{"task":"t-0001"}');
+  put(".dodd/presence/odd-presence.json", '{"task":"ABC-12"}');
+  put("content/tasks/T-0003-c.md", "---\nlinks: [beta]\nsessions: [with-presence, odd-presence, single-number]\n---\n");
+  const listed = ["with-presence", "odd-presence", "single-number"].map((session) => taken(session, "cat T-0002"));
+  put("content/tasks/T-0005-e.md", "---\nlinks: [beta]\n---\n");
+  const unreal = [taken("no-such-task", "cat T-0900"), taken("no-such-task", "cat T-0900", "cat T-0001"), taken("task-deleted", "cat T-0005")];
+  fs.rmSync(path.join(ws, "content", "tasks", "T-0005-e.md"));
+  unreal.push(taken("task-deleted", "cat T-0001"));
+  const ten = Array.from({ length: 10 }, (_, i) => `T-90${10 + i}`).join(" ");
+  unreal.push(taken("ten-between", "cat T-0001", `echo ${ten}`, "cat T-0002"), taken("ten-behind", "cat T-0001", `echo ${ten}`));
+  check("the checkpoint keeps the number it took before", later.join(" ") === "T-0001,alpha T-0002,beta", later.join(" "));
+  check("the checkpoint: presence, then the task that lists the session, before a number it took", listed.join(" ") === "T-0001,alpha T-0003,beta T-0003,beta", listed.join(" "));
+  check("the checkpoint takes and keeps no number without a task", unreal.join(" ") === "none,general T-0001,alpha T-0005,beta T-0001,alpha none,general T-0001,alpha", unreal.join(" "));
+  check("the checkpoint takes the only task number of the tool calls, none of two, and the task that lists the session before any", got.join(" ") === "T-0001,alpha none,general T-0002,beta", got.join(" "));
   fs.rmSync(ws, { recursive: true, force: true });
 }
 

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { makeLogger } from "@/lib/logger";
+import { maskSecrets } from "@/lib/mask-secrets.mjs";
 import { SESSIONS_SCRIPT } from "@/lib/config";
 import { cachedSessionList, sessionDetail, SessionNotFoundError, withRuns, withTracking } from "@/lib/data/sessions";
 import { loadSessionDetail } from "@/lib/data/session-list";
@@ -103,6 +104,6 @@ export async function GET(req: Request) {
   } catch (err) {
     if (err instanceof SessionNotFoundError) return NextResponse.json({ error: err.message }, { status: 404 });
     log.warn("failed", { error: (err as Error).message });
-    return NextResponse.json({ error: (err as Error).message, scriptPath: SESSIONS_SCRIPT }, { status: 500 });
+    return NextResponse.json({ error: maskSecrets((err as Error).message), scriptPath: SESSIONS_SCRIPT }, { status: 500 });
   }
 }

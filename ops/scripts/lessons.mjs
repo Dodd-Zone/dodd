@@ -93,7 +93,7 @@ import {
 import { localDate } from "../../packages/core-lib/src/local-date.mjs";
 import { publishOutcome } from "../../packages/core-lib/src/outcomes.mjs";
 import { pendingApprovals, readActivationState } from "../../packages/lessons/src/activation.mjs";
-import { spawnSync } from "node:child_process";
+import { spawnSync, wholeEnv } from "../../packages/core-lib/src/child-process.mjs";
 import { fileURLToPath } from "node:url";
 import { projectContextDetail, proposalIssueStates, reviewSettings, workspaceConfig } from "./lib/maintenance-inputs.mjs";
 
@@ -232,6 +232,7 @@ const commands = {
       const where = i.source.memFile ?? (i.source.kind === "memory" ? i.source.path : path.join(content, i.source.path));
       console.log(`         from ${where}${i.lesson ? ` -> ${i.lesson}` : ""}`);
       if (i.suggestion) console.log(`         suggested: ${i.suggestion.action}${i.suggestion.target ? ` -> ${i.suggestion.target}` : ""}: ${i.suggestion.note}`);
+      if (i.status === "pending" && !Date.parse(i.expiresAt ?? "")) console.log("         never expires: it has no expiry date, so it waits until the user decides");
       const asked = askedOf(i);
       if (asked) console.log(`         the user asks for changes (${asked.at.slice(0, 10)}): ${asked.note.replace(/\s+/g, " ")}`);
     }
@@ -334,11 +335,14 @@ const commands = {
     if (id !== undefined && !/^[a-z0-9][a-z0-9-]*$/.test(id)) fail("usage: lessons.mjs approve [lesson-id] [--print]   (opens lesson approval under Review in the browser; --print or DODD_NO_BROWSER=1 only prints it)", 2);
     // Lesson approval is under Review (v0.53, Q84); ?lesson= selects the named change.
     const page = id ? `/review/lessons?lesson=${id}` : "/review/lessons";
-    const rows = readActivationState(ws).status === "ok" ? pendingApprovals(ws) : [];
-    if (id && !rows.some((p) => p.id === id)) console.log(`${id} has no change waiting for approval`);
+    const { status } = readActivationState(ws);
+    const rows = status === "ok" ? pendingApprovals(ws) : [];
+    if (id && status === "none") console.log("no lesson is approved on this machine yet: approve the current set on that page first (\"Approve current set\")");
+    else if (id && status === "corrupt") console.log("the lesson approval record is damaged, so no lesson is served: that page says what to do");
+    else if (id && !rows.some((p) => p.id === id)) console.log(`${id} has no change waiting for approval`);
     if (flag("--print")) return console.log(page);
     const dodd = path.join(path.dirname(fileURLToPath(import.meta.url)), "dodd.mjs");
-    const r = spawnSync(process.execPath, [dodd, "open", "--ws", ws, "--path", page], { stdio: "inherit" });
+    const r = spawnSync(process.execPath, [dodd, "open", "--ws", ws, "--path", page], { env: wholeEnv(), stdio: "inherit" });
     process.exitCode = r.status ?? 1;
   },
 
@@ -458,7 +462,7 @@ const commands = {
   },
 
   health() {
-    const r = knowledgeHealth(ws);
+    const r = knowledgeHealth(ws, { core: fileURLToPath(new URL("../../", import.meta.url)) });
     if (flag("--json")) {
       console.log(JSON.stringify(r, null, 1));
       process.exit(healthProblemCount(r) ? 1 : 0);
@@ -481,6 +485,7 @@ const commands = {
     console.log("\nInstructions loaded into every session");
     for (const f of ins.files) console.log(`  ${"  ".repeat(f.depth)}${f.missing ? "MISSING " : ""}${f.file} (${kb(f.bytes)})`);
     console.log(`  external imports: ${ins.importsUnapproved ? "NOT approved" : "ok"}`);
+    if (ins.coreRules) console.log(`  Dodd's rules: ${ins.coreRules}`);
     if (ins.memoryIndex) console.log(`  MEMORY.md: ${ins.memoryIndex.lines} lines, ${kb(ins.memoryIndex.bytes)}${ins.memoryIndex.overLimit ? "  OVER the 200-line / 25 KB load limit" : ""} (${ins.memoryIndex.file})`);
     console.log(`  always loaded: about ${kb(ins.alwaysLoadedBytes)} (~${Math.round(ins.alwaysLoadedBytes / 4 / 1000)}K tokens)`);
     console.log(`\nlogs: ${r.logs.v2} on schema v2, ${r.logs.v1} older; ${r.lessons.count} lesson(s)`);

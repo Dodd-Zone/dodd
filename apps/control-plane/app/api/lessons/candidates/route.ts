@@ -5,6 +5,7 @@ import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
 import { STAGING_REFUSED, isStaging } from "@/lib/staging";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { invalidateLinkCache } from "@/lib/links";
+import { maskSecrets } from "@/lib/mask-secrets.mjs";
 import { rejectCandidateItem } from "@/lib/review-decisions";
 import { CHANGED, digestField, shownStateResponse } from "@/lib/review-refusal";
 
@@ -68,7 +69,7 @@ async function decide(req: Request) {
         approveLesson(WORKSPACE_ROOT, r.lesson, { expectedCurrentDigest: r.digest, expectedApprovedDigest: null });
         return NextResponse.json({ ...r, approved: true, pending: false });
       } catch (err) {
-        return NextResponse.json({ ...r, approved: false, pending: true, approvalError: (err as Error).message });
+        return NextResponse.json({ ...r, approved: false, pending: true, approvalError: maskSecrets((err as Error).message) });
       }
     }
     if (body.action === "merge") {
@@ -90,7 +91,7 @@ async function decide(req: Request) {
     if (shown) return shown;
     const msg = (err as Error).message;
     const status = /^no candidate|already|no lesson|must|required|limit|exists/.test(msg) ? 400 : 500;
-    return NextResponse.json({ error: msg, ...(body.expected !== undefined && takenSince(cid, msg) ? CHANGED : {}) }, { status });
+    return NextResponse.json({ error: maskSecrets(msg), ...(body.expected !== undefined && takenSince(cid, msg) ? CHANGED : {}) }, { status });
   }
 }
 

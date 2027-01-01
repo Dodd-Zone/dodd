@@ -24,7 +24,7 @@ export const SUITES = [
   // Heaviest flattened --part items first (ordered by measured solo part time).
   // Part 4 ends in 26-42 s on a runner; it hung to the 15 minute limit three times, so it gets 5 minutes.
   ...partEntries('upgrade-txn.selftest.mjs', [4], { timeoutMs: 5 * 60_000 }),
-  ...partEntries('upgrade-txn.selftest.mjs', [2, 1]),
+  ...partEntries('upgrade-txn.selftest.mjs', [2, 5, 1]),
   ...partEntries('pipeline.selftest.mjs', [4, 3, 5, 2, 1]),
   'pack-lock-write.selftest.mjs',
   'pack-batch.selftest.mjs',
@@ -43,6 +43,7 @@ export const SUITES = [
   'changelog-fragments.selftest.mjs',
   ...partEntries('upgrade-txn.selftest.mjs', [3]),
   'packs.selftest.mjs',
+  'git-answers.selftest.mjs',
   '../../plugins/dodd/hooks/activation-guard.selftest.mjs',
   '../../plugins/dodd/hooks/knowledge-guard.selftest.mjs',
   'update-transaction.selftest.mjs',
@@ -69,6 +70,7 @@ export const SUITES = [
   'dashboard-extension-stop.selftest.mjs',
   '../../packages/core-lib/src/pack-commands.selftest.mjs',
   { name: '@dodd/jobs pack fire selftest', cwd: '../../services/jobs', args: ['--import', 'tsx', 'src/pack-fire.selftest.ts'] },
+  { name: '@dodd/jobs settings selftest', cwd: '../../services/jobs', args: ['--import', 'tsx', 'src/job-settings.selftest.ts'] },
   'state-backup-safety.selftest.mjs',
   'hostile-harness.selftest.mjs',
   'entry-smoke.selftest.mjs',

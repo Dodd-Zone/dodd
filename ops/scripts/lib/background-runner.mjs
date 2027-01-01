@@ -12,7 +12,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, wholeEnv } from '../../../packages/core-lib/src/child-process.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { takeLock } from '../../../packages/core-lib/src/locks.mjs';
 import { readJson } from '../../../packages/core-lib/src/scheduler-lease.mjs';
@@ -160,7 +160,7 @@ async function portHolder() {
 /** One run of the foreground start: { code, signal, error, readyFor (ms it answered, or null), tree (its processes) }. */
 function run() {
   return new Promise((resolve) => {
-    child = spawn(process.execPath, command, { cwd: ws, env: process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    child = spawn(process.execPath, command, { cwd: ws, env: wholeEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const streams = [child.stdout, child.stderr].map((stream) => {
       const masker = lineMasker((line) => log.write(line), options);
       stream.on('data', masker.push);

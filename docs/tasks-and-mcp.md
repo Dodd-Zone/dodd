@@ -48,7 +48,7 @@ What was checked, where, and what is still open.
 | `estimate`, `jira`, `waiting_on`, `source` | short texts; leaving the status `waiting` clears `waiting_on` |
 | `sessions`, `links`, `refs` | up to 500, 50 and 50; `refs` are paths on this PC |
 | `repo`, `branch`, `worktree`, `pr`, `worker` | the code work: checkout path or `owner/name`, branch, worktree path, pull request address, `{ session, harness }` of the session on it |
-| `id`, `key`, `created`, `updated`, `done_at` | set by Dodd. The key (`ATLAS-12`) belongs to the project and changes when the task moves; `id` never does. Both work wherever a task is named, except in the `task` field of `session_log_write`, `presence_set` and the roadmap tools: give the `id` there. |
+| `id`, `key`, `created`, `updated`, `done_at` | set by Dodd. The key (`ATLAS-12`) belongs to the project and changes when the task moves; `id` never does. Both work wherever a task is named (`presence_set` stores the `id` for a key, and refuses a key that no task or more than one carries), except in the `task` field of `session_log_write` and the roadmap tools: give the `id` there. (`dodd log write --task` takes both.) |
 
 - **Writes are strict,** reads are tolerant: an unknown field is refused, but keys you add by hand stay, as you
   wrote them (`1.10`, a comment). One value without a list (`labels: urgent`) is a list of one.
@@ -91,6 +91,7 @@ priorities:                       # highest first
 
 - `dodd task-get T-0042 --ws <workspace>` prints one task as JSON, without the dashboard. `--if-updated <revision>` fails with
   `stale` when it changed.
+- `dodd log write --file <summary.md>` saves a session log ([below](#without-the-mcp-server-dodd-log-write)).
 - `dodd setting-names <file>` prints the names in an env, compose, JSON, YAML or TOML file, never a value. Use it
   instead of reading a file with secrets.
 
@@ -150,6 +151,8 @@ choice, several, or free text. At most 20 rounds wait at a time.
 - When a question changed while you answered, nothing is sent, and the page names it.
 - A round can name one document that all of it is about, such as the plan, and each question one of its own. Both are Markdown files under `content/`.
 - `.dodd/decisions/R-<id>.json` is the round, `R-<id>.draft.json` your unsent text.
+- `dodd_brief` names each round that waits with how many answers were sent, never what you typed: the first few with their title, the others by id. When one can't be read, the number is "at least". `activity_list` and the Feed have its title and a number only.
+- In the numbers a round is one decision, once an answer was sent and nothing of it is open.
 
 ## Code work fields and PR drift
 
@@ -167,18 +170,43 @@ the last 7 days that you started.
 ### Writing a session log from anywhere (`session_log_write`)
 
 The MCP tool writes into the workspace, whatever folder the session runs in. It takes `session_id`, `kind` (`summary`, `handoff`, `checkpoint`,
-`interaction-log`, `learnings`) and `content` (the whole file), and optionally `home` (`missions/<m>`), `slug`, `task`, `date`, `dry_run`.
+`interaction-log`, `learnings`) and `content` (the whole file), and optionally `home` (`missions/<m>`), `slug`, `task`, `date`, `dry_run`,
+`if_version`.
 
 - **The folder:** `home` if given, else the folder that already records the session, else the mission linked to its task, else its parent
-  session's, else the general mission. A write to a folder that has the file **replaces** it: read it first and carry over its content.
+  session's, else the general mission.
   A task's link counts when it names the mission itself (`[[<name>]]`, `[[missions/<name>]]`, the same with `/README`), not a document
   inside it; the first link that does wins.
+- **A log that is there** (not a checkpoint) is replaced only by a save that names the version it has read. Every save of these four logs answers with a
+  `version`, and the next save passes it as `if_version`. When the file has changed since, nothing is written, and the answer names the file and its
+  present `version`: read it, carry over what is still needed, save again with that. Without a version, the new text has to hold all of the old one, its
+  frontmatter included. So two sessions that share a log don't replace each other, nor a line you typed yourself. What an editor saves in the very moment
+  of the write can still be lost.
 - **It refuses** a text that holds a token (a value beside a key such as `password:` only warns), that leaves out a session named in the file there,
   a `schema: 3` summary or `schema: 2` interaction log that doesn't pass its schema, or a text over 64 KB (checkpoint: 12 KB).
 - **A checkpoint** goes to `.dodd/sessions/<id>/checkpoint.md` and is never committed. Use it before `/compact` in a program without
   the pre-compaction hook.
-- Saves take turns. When another one holds the turn for half a second, the tool says so and nothing is written: call it again.
+- Saves take turns. When another one holds the turn for half a second, the tool says so and nothing is written: call it again. If the lock itself is
+  damaged, the log is saved with a warning.
 - Nothing is committed. The answer names the folder for `commit-content.mjs --paths`.
+
+### Without the MCP server (`dodd log write`)
+
+```sh
+dodd log write --file <summary.md> [--task <id or key>] --ws <workspace>
+```
+
+The command runs the code of `session_log_write`: the same folder, the same refusals, the same lock. It works while Dodd runs and while it doesn't.
+
+- **The file** may lie anywhere. It must be UTF-8, and it stays as it is; the log is a copy.
+- **`--if-version <version>`** is the tool's `if_version`: the version you have read. Each save prints a new one, and a refusal prints the present one.
+  A checkpoint has none: each save replaces the last.
+- **The session** is `--session`, else `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`, else the one session that the file's header names.
+- **The kind** is `--kind`, else what the file's name says (`handoff.md`, say), else `summary`. `--home`, `--slug` and `--date` are the tool's fields.
+- **`--task`** also takes a key such as `ATLAS-12`. A key that no task carries is refused. An id that doesn't exist is not: the log goes where it goes
+  without a task, as with the tool.
+- **Exit 0** only when the log was written; its path and version (a checkpoint has no version) are on stdout, as JSON. 1: it was refused, and stderr says why. 2: the command was typed
+  wrong, or there is no workspace. (`--help` and `--plan` write nothing and end with 0, as in every command.)
 
 ### Saving a structured next action
 
@@ -239,8 +267,10 @@ breaks no session. `--stdio` runs it without the dashboard.
 | `task_link_session` | Links a session to a task; with `harness` it becomes the task's `worker`. Without it, the connection of Codex or Antigravity says which one it is, unless the session is on record as another program's or another session is the worker. |
 | `inbox_capture`, `inbox_list`, `inbox_triage`, `inbox_archive` | The brain dump. A capture waits up to 2 seconds for another program that is writing; an error says that nothing was saved. `inbox_list` names the notes it can't read in `not_read`. |
 | `project_list` | Projects with keys, labels, statuses and priorities. |
+| `project_add` | Adds a project (key, name, folder, description), like **Add project** on the dashboard. It refuses a key or name that is taken, and a folder that is missing, that is another project's folder, holds it or lies in it (or is a worktree of its repository), or that is a whole drive or holds the home folder or the workspace. No tool changes or removes a project. |
 | `decision_ask`, `decision_get`, `decision_list` | One question that can wait. |
 | `round_ask`, `round_get`, `round_reply`, `round_withdraw` | Several questions on one page. Reading a sent answer fixes it. |
+| `project_get`, `project_context`, `project_relationships`, `knowledge_*` | A project's knowledge: read it, correct it, propose a change ([project-context.md](project-context.md)). |
 | `content_search`, `content_read` | Search and read the Markdown under `content/`. |
 | `session_log_write`, `session_find` | Session logs. |
 | `presence_list`, `presence_set`, `notice_send` | Who works now, and a note to them. |
@@ -250,8 +280,8 @@ breaks no session. `--stdio` runs it without the dashboard.
 | `job_start`, `job_log` | Run a job now, and read its log (below). |
 | `feedback_report` | Writes down something wrong in Dodd. Nothing is sent; you decide ([feedback.md](dashboard/feedback.md)). |
 
-No tool approves, accepts or switches anything on. There are no worktree tools: with the Worktrees pack, use `dodd wt <command> --json`
-([worktrees.md](worktrees.md)). How agents should use the tools is in `CLAUDE.core.md`, "Working in a session".
+No tool approves, accepts or switches anything on. The core has no worktree tools. The Worktrees pack brings five that you grant (`wt_list`, `wt_status`, `wt_attention`,
+`wt_create`, `wt_cleanup`), and the command `dodd wt <command> --json`, which needs no grant ([worktrees.md](worktrees.md)). How agents should use the tools is in `CLAUDE.core.md`, "Working in a session".
 
 ### Jobs, missions and roadmaps
 
@@ -303,7 +333,7 @@ Each call runs in its own process, without the server's environment: it gets the
 | `dodd:triage` | Turn the brain dump into tasks, with your yes. |
 | `dodd:improve`, `dodd:maintain` | Review the session logs for what keeps going wrong; the monthly clean-up ([lessons.md](lessons.md)). |
 | `dodd:run` | Send a request to the right skill or agent. |
-| `dodd:ship` | Change the core or a pack ([shipping.md](shipping.md)). |
 | `dodd:add-folder` | Add another worktree's folder to the session. |
 | `dodd:meeting-ingest`, `dodd:seq-agents` | Meeting notes into content; one question worked on by agents in turn. |
-| `dodd:branch-protection-audit`, `dodd:gha-quoting-audit` | Check a repository. |
+
+Who develops Dodd itself gets three more from the plugin `dodd-maintainer` ([shipping.md](shipping.md#what-only-maintainers-need)).

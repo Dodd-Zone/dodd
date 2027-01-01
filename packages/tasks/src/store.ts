@@ -19,7 +19,7 @@ import { isDeepStrictEqual } from "node:util";
 // The subpath, not the index: the index also loads better-sqlite3, which the
 // MCP server has no use for.
 import { SETTLED_MS, stampOf } from "@dodd/core-lib/file-memory";
-import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { replaceFile, writeFileAtomic } from "@dodd/core-lib/fs-atomic";
 import { NotUtf8Error, readToWrite } from "@dodd/core-lib/read-to-write";
 import { projectMatches } from "@dodd/core-lib/project-identity";
 import {
@@ -37,7 +37,7 @@ import {
 import { joinFrontmatter, rewriteFrontmatter, slugify, splitFrontmatter, type SplitDoc } from "./format.ts";
 import { readData, splitFrontmatter as frontmatterParts } from "@dodd/core-lib/frontmatter";
 import { dueMove, recordActivity } from "./activity.ts";
-import { withStoreWrite } from "./write-lock.ts";
+import { overSaves, StoreBusyError, withStoreWrite } from "./write-lock.ts";
 import {
   DEFAULT_SETTINGS,
   TaskSettingsInvalidError,
@@ -106,6 +106,12 @@ export class TaskConflictError extends Error {
     super(`task ${id} changed since it was read (now updated ${current})`);
   }
 }
+
+/** The notes that the first run of an update read, those it wanted to write, and the key it took. */
+interface FirstRun { read?: string; wanted?: string; key?: string }
+
+/** How long an update waits (ms) before its new look at a file that can't be read: an editor may have written half of it. */
+const LOOK_AGAIN = 100;
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -256,7 +262,7 @@ interface Remembered {
 
 /** Per tasks folder, for the whole process: callers open a store for every request, and the dashboard's startup code and its
  *  pages are separate bundles, so it hangs on globalThis. A file's entry holds only while its stamp is the same, and only list()
- *  reads it. `clockLead`: the furthest the wall clock has run ahead of the process's steady clock. */
+ *  reads it; idOf() asks list() where to look. `clockLead`: the furthest the wall clock has run ahead of the process's steady clock. */
 const MEMORY = Symbol.for("dodd.task-list");
 const memory = ((globalThis as Record<symbol, unknown>)[MEMORY] ??= { remembered: new Map(), clockLead: -Infinity }) as {
   remembered: Map<string, Map<string, Remembered>>;
@@ -354,11 +360,11 @@ export function openTaskStore(opts: TaskStoreOptions) {
 
   /** One file -> its task, or a stand-in that says why it cannot be read (brokenTask). A scoped read throws
    *  instead, and so does a file that is gone. `keep` gets the parsed text, never that of a stand-in: a file can
-   *  be unreadable for a moment without its stamp changing. */
-  function readIn(base: string, shown: string, id: string, file: string, s: TaskSettings, keep?: (doc: SplitDoc) => void): Task {
+   *  be unreadable for a moment without its stamp changing. `known`: the file's text, when the caller has read it. */
+  function readIn(base: string, shown: string, id: string, file: string, s: TaskSettings, keep?: (doc: SplitDoc) => void, known?: string): Task {
     let text = "";
     try {
-      text = readFileSync(join(base, file), "utf8");
+      text = known ?? readFileSync(join(base, file), "utf8");
       const damage = damageOf(text);
       if (damage) throw new Error(damage);
       const doc = splitFrontmatter(text);
@@ -383,8 +389,26 @@ export function openTaskStore(opts: TaskStoreOptions) {
     });
   }
 
-  function read(id: string, file: string, s: TaskSettings = settings()): Task {
-    return readIn(dir, "tasks", id, file, s);
+  function read(id: string, file: string, s: TaskSettings = settings(), known?: string): Task {
+    return readIn(dir, "tasks", id, file, s, undefined, known);
+  }
+
+  /** A task to change, and the very text it was read from: what is written is made from that one, never from a second read
+   *  that an editor's save can come before. `refused`: why the file can't be changed. */
+  function readToChange(id: string, file: string, s: TaskSettings): { raw: string; cur: Task } | { refused: unknown } {
+    let raw: string | undefined, refused: unknown;
+    try {
+      raw = readToWrite(join(dir, file), `content/tasks/${file}`);
+    } catch (e) {
+      refused = e instanceof NotUtf8Error ? new TaskValidationError([{ field: "file", message: e.message }]) : e;
+    }
+    try {
+      const cur = read(id, file, s, raw);
+      if (cur.broken) return { refused: new TaskValidationError([{ field: "file", message: `content/${cur.path} can't be read (${cur.broken}); repair it by hand first` }]) };
+      return raw === undefined ? { refused } : { raw, cur };
+    } catch (e) {
+      return { refused: e };
+    }
   }
 
   /** Every task, each read from its file. Whatever writes a task, or decides what to write there or into
@@ -428,7 +452,19 @@ export function openTaskStore(opts: TaskStoreOptions) {
   function idOf(ref: string): string {
     const r = ref.trim().toUpperCase();
     if (!KEY_RE.test(r) || ID_RE.test(r)) return r;
-    return listFromDisk().find((t) => t.key === r)?.id ?? r;
+    const carrier = (tasks: Task[]) => tasks.find((t) => t.key === r);
+    if (opts.scopedReads) return carrier(listFromDisk())?.id ?? r;
+    // What list() remembers only says where to look: a write goes to the task found here, so its file is read again.
+    // Without anything remembered, list() has just read every file.
+    const remembers = Boolean(memory.remembered.get(dir)?.size);
+    const found = carrier(list());
+    if (!remembers) return found?.id ?? r;
+    if (found) {
+      const file = basename(found.path);
+      const [onDisk] = readAll(dir, "tasks", [{ id: FILE_RE.exec(file)![1], file }], settings());
+      if (onDisk?.key === r) return onDisk.id;
+    }
+    return carrier(listFromDisk())?.id ?? r;
   }
 
   function fileOf(ref: string): string | null {
@@ -581,10 +617,12 @@ export function openTaskStore(opts: TaskStoreOptions) {
    *  from the old one (a paragraph added, a list extended) must be made there: a copy read earlier can be stale, or
    *  the stand-in for a file that was unreadable for a moment, and would be saved over the owner's text. */
   function update(ref: string, patchInput: unknown, ifUpdated?: string, log: "auto" | "none" = "auto"): Task {
-    return withStoreWrite(opts.stateDir, "task", () => updateLocked(ref, patchInput, ifUpdated, log));
+    // An editor that saves meanwhile knows no lock: then the patch goes into the text it saved, or it is refused.
+    const first: FirstRun = {};
+    return withStoreWrite(opts.stateDir, "task", () => overSaves("task", () => updateLocked(ref, patchInput, ifUpdated, log, first)));
   }
 
-  function updateLocked(ref: string, patchInput: unknown, ifUpdated?: string, log: "auto" | "none" = "auto"): Task {
+  function updateLocked(ref: string, patchInput: unknown, ifUpdated: string | undefined, log: "auto" | "none", first: FirstRun): Task {
     const id = idOf(ref);
     const s = settings();
     const check = (input: unknown): TaskPatch => {
@@ -597,18 +635,33 @@ export function openTaskStore(opts: TaskStoreOptions) {
     const given = typeof patchInput === "function" ? undefined : check(patchInput);
     const file = fileOf(id);
     if (!file) throw new TaskNotFoundError(id);
-    const cur = read(id, file, s);
-    if (cur.broken) throw new TaskValidationError([{ field: "file", message: `content/${cur.path} can't be read (${cur.broken}); repair it by hand first` }]);
-    let raw: string;
-    try {
-      raw = readToWrite(join(dir, file), `content/${cur.path}`);
-    } catch (e) {
-      throw e instanceof NotUtf8Error ? new TaskValidationError([{ field: "file", message: e.message }]) : e;
+    const seen = readToChange(id, file, s);
+    // Read twice: an editor that has emptied the file since the first read has only begun to save.
+    const now = readToChange(id, file, s);
+    if ("refused" in seen || "refused" in now) {
+      // Never written in this call: a file that can be read a moment later may still be growing. The new look only chooses the words.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LOOK_AGAIN);
+      const again = readToChange(id, file, s);
+      if ("refused" in again) throw again.refused;
+      throw new StoreBusyError("task", `${file} is being saved by another program; the task was not changed. Try again`);
     }
+    const { raw, cur } = seen;
     if (ifUpdated !== undefined && (ifUpdated !== revisionAs(cur, ifUpdated) || ifUpdated === UNREADABLE)) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
-    const p: TaskPatch = given ?? check((patchInput as (cur: Task) => TaskPatch)(cur));
+    const made = (from: Task): TaskPatch => given ?? check((patchInput as (cur: Task) => TaskPatch)(from));
+    const p = made(cur);
+    // Notes built from a text that changed between the two looks: the newer one may be a part of what the editor saves.
+    if (now.raw !== raw && p.body !== made(now.cur).body) throw new StoreBusyError("task", `${file} is being saved by another program; the task was not changed. Try again`);
+    // The version that the caller saw must be the one of both looks: the next run could meet a save that has come as far as the old text.
+    if (ifUpdated !== undefined && ifUpdated !== revisionAs(now.cur, ifUpdated)) throw new TaskConflictError(id, revisionAs(now.cur, ifUpdated));
+    first.read ??= cur.body;
+    // Notes that are the same whatever the file says would replace what the editor saved since the first run. An editor
+    // leaves `updated` alone, so `ifUpdated` doesn't always tell.
+    if (cur.body !== first.read && p.body !== undefined && p.body === first.wanted && p.body.trim() !== cur.body.trim()) throw new TaskConflictError(id, revisionAs(cur, ifUpdated));
+    first.wanted ??= p.body;
     if (p.project === undefined) checkProjectManifest(s, cur.project);
     if (typeof p.project === "string") p.project = projectValue(s, p.project) ?? null;
+    // One number for all runs: a second one would leave a gap.
+    const newKey = (project: string) => (first.key?.startsWith(`${project}-`) ? first.key : (first.key = reserveKey(project)));
     const next: Task = { ...cur };
     for (const [k, v] of Object.entries(p) as [keyof TaskPatch, unknown][]) {
       if (k === "body") continue;
@@ -631,19 +684,19 @@ export function openTaskStore(opts: TaskStoreOptions) {
       needSettings(s);
       const registered = findProject(s, next.project);
       // A task that only changes from a project's name to its key keeps the number it has there.
-      next.key = !registered ? undefined : cur.key?.startsWith(`${registered.key}-`) ? cur.key : reserveKey(registered.key);
+      next.key = !registered ? undefined : cur.key?.startsWith(`${registered.key}-`) ? cur.key : newKey(registered.key);
     } else if (!next.key && settingsReadable(s) && findProject(s, next.project)) {
       // A free-text project that a settings project now matches (added after
       // the task): store its key, and give the task a key there.
       const registered = findProject(s, next.project)!;
       next.project = registered.key;
-      next.key = reserveKey(registered.key);
+      next.key = newKey(registered.key);
     }
     // The legacy revision must advance even within a clock tick or after a
     // backwards clock adjustment, otherwise a stale notes patch can pass.
     next.updated = new Date(Math.max(Date.now(), (Date.parse(cur.updated) || 0) + 1)).toISOString();
     decorate(next, s);
-    writeFileAtomic(join(dir, file), rewriteFrontmatter(raw, frontmatterOf(cur), frontmatterOf(next), next.body));
+    replaceFile(join(dir, file), raw, rewriteFrontmatter(raw, frontmatterOf(cur), frontmatterOf(next), next.body));
     if (log === "auto") {
       const href = `/tasks?task=${id}`;
       const title = `${next.key ?? id} ${next.title}`;
@@ -707,8 +760,17 @@ export function openTaskStore(opts: TaskStoreOptions) {
     try {
       if (!hasComments(from, id)) return;
       if (hasComments(to, id)) {
-        const lines = [there, comments].flatMap((f) => readFileSync(f, "utf8").split("\n").filter(Boolean));
-        writeFileAtomic(comments, `${[...new Set(lines)].join("\n")}\n`);
+        // latin1 gives every byte back as it was, also those of a file that isn't UTF-8.
+        const both = [there, comments].map((f) => readFileSync(f, "latin1"));
+        const lines = both.flatMap((text) => text.split("\n").filter(Boolean));
+        // UTF-16 has a zero byte beside each line end: taken apart and put together it would be broken.
+        const [older, newer] = both as [string, string];
+        // One byte more between two UTF-16 parts would shift the second. Everywhere else a last line without an end gets one.
+        const wide = (two: string) => two.includes("\0") || two === "\xff\xfe" || two === "\xfe\xff";
+        const gap = older.endsWith("\n") || (wide(older.slice(-2)) && wide(newer.slice(0, 2))) ? "" : "\n";
+        // A try that was refused after this write has put the older ones in front already.
+        const whole = newer.startsWith(older) ? newer : `${older}${gap}${newer}`;
+        writeFileAtomic(comments, whole.includes("\0") ? whole : `${[...new Set(lines)].join("\n")}\n`, "latin1");
         rmSync(there);
       }
       renameSync(comments, there);
@@ -835,7 +897,16 @@ export function openTaskStore(opts: TaskStoreOptions) {
   }
 
   /** Add one project to the settings (the project picker's "Add project"). `dropComments` and `ifMtime`: see saveTaskSettings. */
-  function addProject(input: unknown, dropComments = false, ifMtime?: number): TaskProject {
+  function addProject(input: unknown, dropComments = false, ifMtime?: number, check?: () => void): TaskProject {
+    // Agents in several processes add too. The file's date alone doesn't keep two saves of one moment apart, and two
+    // that add at once would both pass a `check` of the caller's that ran before the lock.
+    return withStoreWrite(opts.stateDir, "task", () => {
+      check?.();
+      return addProjectLocked(input, dropComments, ifMtime);
+    });
+  }
+
+  function addProjectLocked(input: unknown, dropComments: boolean, ifMtime?: number): TaskProject {
     const cur = loadTaskSettings(opts.contentDir);
     const error = cur.identityError ?? cur.error;
     if (error) throw new TaskSettingsInvalidError([{ field: settingsReadable(cur) ? "settings.yaml" : "content/tasks/settings.yaml", message: error }]);

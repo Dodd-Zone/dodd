@@ -27,7 +27,7 @@ Then start Codex, run `/hooks` and **trust the Dodd hooks**: Codex runs none of 
 
 ## AGENTS.md
 
-Codex knows no `@import`, so `codex-sync` writes one file: a header with hashes, `Codex.core.md`, then the workspace's `CLAUDE.md` with each import put in its place (at
+Codex knows no `@import`, so `codex-sync` writes one file: a header with hashes, `Codex.core.md`, then Dodd's rules (`.claude/rules/dodd-core.md`), then the workspace's `CLAUDE.md` with each import put in its place (at
 most 5 levels; a cycle or a missing file is a failure), then `CLAUDE.attach.md` when the workspace has one.
 
 **Edit the sources, never `AGENTS.md`,** and run the sync again. `--check` says `stale`, `hand-edited` or `missing`. An `AGENTS.md` without the header is never
@@ -42,7 +42,7 @@ Each handler runs `node <core>/plugins/dodd/hooks/codex-hook.mjs <mode> --ws <wo
 
 | Event | Mode | Limit | What it does |
 | --- | --- | --- | --- |
-| SessionStart | `session-start` | 10 s | Lessons that always apply, the session's id, other live sessions in the repository, that Dodd is off when it is; after a compaction, the name of the checkpoint |
+| SessionStart | `session-start` | 10 s | Lessons that always apply, the session's id, other live sessions in the repository, that the dashboard is off when it is; after a compaction, the name of the checkpoint |
 | UserPromptSubmit | `prompt` | 10 s | Lessons for the prompt, notices, model advice |
 | PreToolUse | `tool` | 15 s | Shell, `apply_patch` and MCP tools: the git guard, then lessons and guards |
 | PreCompact | `precompact` | 10 s | Session facts |
@@ -54,7 +54,7 @@ Each handler runs `node <core>/plugins/dodd/hooks/codex-hook.mjs <mode> --ws <wo
 - **They fail open:** the adapter always ends with 0, and an event that runs out of time lets the call through.
 - **Trust** holds for one definition at one place in the file. A new core path or workspace asks again; an update of the core at the same path does not. `codex-sync` never trusts for you.
 - **Its own file, not the plugin:** `plugins/dodd/hooks/hooks.json` is Claude Code's. Codex refuses it (`unknown field modules`); that message is harmless.
-- **The checkpoint is often facts only,** because Codex encrypts its own summary. In a long session, save decisions yourself before `/compact` with `session_log_write` (`kind: "checkpoint"`).
+- **The checkpoint is often facts only,** because Codex encrypts its own summary. In a long session, save decisions yourself before `/compact` with `session_log_write` (`kind: "checkpoint"`), or without the tools with `dodd log write --kind checkpoint --file <file>`.
 - **Switches:** `DODD_CHECKPOINT=0`, `DODD_LESSONS=0`, `DODD_LESSONS_TOOL=0`, `DODD_GIT_GUARD=0`, `DODD_OUTWARD_GUARD=0`, `DODD_VERIFY_ON_STOP=0`. What each turns off: [the table](lessons.md#the-hooks).
 
 ### Checking the real payloads

@@ -15,11 +15,12 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { calmZone } from "./lib/calm-zone";
 
 const workspace = fs.mkdtempSync(path.join(tmpdir(), "dodd-counts-"));
 const ghDir = fs.mkdtempSync(path.join(tmpdir(), "dodd-counts-gh-"));
 const ghCalls = path.join(ghDir, "calls.log");
-Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0", DODD_GH_BIN: path.join(ghDir, "fake-gh.mjs"), GH_TOKEN: "tok-selftest" });
+Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0", TZ: calmZone(), DODD_GH_BIN: path.join(ghDir, "fake-gh.mjs"), GH_TOKEN: "tok-selftest" });
 for (const key of ["DODD_STAGING", "DODD_WORKSPACE", "DODD_GH_ACCOUNTS"]) delete process.env[key];
 fs.writeFileSync(process.env.DODD_GH_BIN!, `import fs from "node:fs";\nfs.appendFileSync(${JSON.stringify(ghCalls)}, process.argv.slice(2).join(" ") + "\\n");\nconsole.log("[]");\n`);
 
@@ -333,6 +334,29 @@ async function main() {
     const row = (key: string) => c.projects.find((p) => p.key === key)!;
     assert.deepEqual([row("AA").decided, row("BB").decided], [4, 1], "the two questions before, the set and the declined update; the older question by its answer's task");
     assert.deepEqual(c.unread.filter((u) => u.source !== "inbound" && u.source !== "jobs"), []);
+
+    // An idea that the weekly limit held back waited only since it was offered; one that is held back still doesn't count.
+    const ideas = ".dodd/proposals/queue.json", stored = json(ideas) as { items: object[] };
+    put(ideas, { ...stored, items: [...stored.items, idea("p-late", { status: "rejected", admittedAt: daysAgo(6), decided: daysAgo(4) }), idea("p-held", { status: "deferred" })] });
+    const heldBack = await counts();
+    assert.deepEqual(heldBack.total.waiting.days.slice(0, -1).map((n, i) => n! - c.total.waiting.days[i]!), [0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0]);
+    assert.equal(heldBack.total.waiting.now, c.total.waiting.now);
+    put(ideas, stored);
+
+    // A round of questions is one item, until its last question was decided; the first time of an answer that was changed isn't kept.
+    const round = (id: string, questions: object[], more: object = {}) => put(`.dodd/decisions/${id}.json`, { schema: 1, id, title: "How it starts", settles: "The start.", project: "BB", asked_by: { kind: "session", ref: "someone" }, created: daysAgo(10), questions: questions.map((q, i) => ({ id: `${i + 1}`, question: "Which way?", kind: "text", ...q })), ...more });
+    const answered = (n: number, more: object = {}) => ({ answer: { text: "Left", at: daysAgo(n), by: "me", ...more } }), dropped = { at: daysAgo(6), reason: "No longer needed", by: "me" };
+    round("R-closed", [answered(8), answered(6), answered(2, { changed: true })]);
+    round("R-dismissed", [{ withdrawn: dropped }], { withdrawn: dropped });
+    const more = await counts();
+    assert.deepEqual(more.total.waiting.days.slice(0, -1).map((n, i) => n! - c.total.waiting.days[i]!), [0, 0, 0, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0]);
+    assert.equal(more.projects.find((p) => p.key === "BB")!.decided, 2, "one that was dismissed without an answer decided nothing");
+    assert.equal(more.total.waiting.now, c.total.waiting.now);
+    round("R-closed", [answered(2), {}], { created: daysAgo(3) });
+    const open = await counts();
+    assert.equal(open.total.waiting.now, c.total.waiting.now! + 1, "it waits as long as one question does");
+    assert.equal(open.projects.find((p) => p.key === "BB")!.decided, 1, "and isn't decided work before that");
+    for (const id of ["R-closed", "R-dismissed"]) fs.rmSync(at(`.dodd/decisions/${id}.json`));
   });
 
   await check("a pack's file that can't be read any more is named at once, also while its module is in use and the result was kept; so is its return", async () => {

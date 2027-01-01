@@ -73,9 +73,9 @@ export function saveTaskSettings(settings: TaskSettings, ifMtime: number, remap:
   return send("/api/tasks/settings", { method: "PUT", body: JSON.stringify({ settings, ifMtime, ifIdentity, remap, dropComments }) });
 }
 
-/** `withoutComments`: after the yes to that question, the `mtime` of its answer. */
-export function addProject(p: Partial<TaskProject>, withoutComments?: number): Promise<TaskProject> {
-  return send("/api/tasks/projects", { method: "POST", body: JSON.stringify({ ...p, ...(withoutComments === undefined ? {} : { dropComments: true, ifMtime: withoutComments }) }) });
+/** `withoutComments`: after the yes to that question, the `mtime` of its answer. `anyway`: after the yes to a folder that is not there. */
+export function addProject(p: Partial<TaskProject>, withoutComments?: number, anyway = false): Promise<TaskProject> {
+  return send("/api/tasks/projects", { method: "POST", body: JSON.stringify({ ...p, ...(anyway ? {} : { checkDir: true }), ...(withoutComments === undefined ? {} : { dropComments: true, ifMtime: withoutComments }) }) });
 }
 
 export function restoreFromTrash(kind: "task" | "note", id: string): Promise<{ restored: string }> {

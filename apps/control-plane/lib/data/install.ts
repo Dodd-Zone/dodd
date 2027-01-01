@@ -10,12 +10,11 @@ import "server-only";
 // states come from ops/scripts/migrate.mjs --json, so the dashboard and the CLI
 // read the same detect() code.
 
-import { execFile } from "node:child_process";
+import { execFile } from "@dodd/core-lib/child-process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { compareVersions, coreVersion } from "@dodd/core-lib";
-import { withoutMcpBridgeCredentials } from "@dodd/core-lib/mcp-bridge-env";
 import { jobSources, listModules, loadWorkspaceConfig } from "@dodd/jobs";
 import { ROOT, STATE_ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { withShownId } from "@/lib/format/invalid-file";
@@ -40,10 +39,19 @@ export interface MigrationRow {
 /** "versions": the core runs from a release folder behind a junction (versions.mjs adopt); "single": a plain checkout. */
 export type InstallLayout = "versions" | "single";
 
+/** `unknown`: the receipt is gone, can't be read or says something newer than this version knows. */
+export interface ReleaseProof {
+  result: "verified" | "listed" | "not-checked" | "unknown";
+  /** Why it is not checked: it came from files on this computer, GitHub answered in a form not known here, or `gh` could not check it. */
+  why?: "folder" | "form" | "gh";
+}
+
 export interface InstallStatus {
   version: string | null;
   instance: { name?: string; kind?: string } | null;
   layout: InstallLayout;
+  /** How the installer checked who built this release, from its receipt. Absent for a checkout: it came through git. */
+  proof?: ReleaseProof;
   /** The checked-out branch; null when detached (a release folder's normal state) or unknown. */
   branch: string | null;
   /** Commits on origin/main this checkout lacks, and local ones origin/main lacks. Null: no remote ref. */
@@ -163,7 +171,7 @@ export interface UpdateStatus {
 }
 
 /** For git commands that only read. Without the variable `git status` writes .git/index anew, and can stand in the way of a git command that runs in that folder. It does not keep `git diff` and `git describe --dirty` from that: don't use them here. */
-const gitEnv = () => ({ ...withoutMcpBridgeCredentials(process.env), GIT_OPTIONAL_LOCKS: "0" });
+const gitEnv = () => ({ ...process.env, GIT_OPTIONAL_LOCKS: "0" });
 async function gitIn(dir: string, args: string[]): Promise<string | null> {
   try {
     const { stdout } = await run("git", args, { cwd: dir, windowsHide: true, timeout: 5000, env: gitEnv() });
@@ -282,7 +290,6 @@ const git: Ask = (args) => gitIn(ROOT, args);
 async function migrations(): Promise<{ rows: MigrationRow[]; error: string | null }> {
   try {
     const { stdout } = await run(process.execPath, [path.join(ROOT, "ops", "scripts", "migrate.mjs"), "--ws", WORKSPACE_ROOT, "--json"], {
-      env: withoutMcpBridgeCredentials(process.env),
       cwd: ROOT,
       windowsHide: true,
       timeout: 15000,
@@ -314,6 +321,17 @@ export function installPackProblems(errors: { job: string; message: string }[], 
 /** This core is a release artifact (packages/core-lib/src/core-dist.mjs): a manifest at its root and no .git. */
 function artifactCore(): boolean {
   return fs.existsSync(path.join(ROOT, "dodd-release.json")) && !fs.existsSync(path.join(ROOT, ".git"));
+}
+
+/** What the installer wrote down about the origin of this release (ops/scripts/lib/release-fetch.mjs, ATTESTATION_POLICY). */
+export function releaseProof(root: string): ReleaseProof {
+  const receipt = readJson<{ source?: unknown; attestation?: { result?: unknown; reason?: unknown } }>(path.join(root, ".dodd-release-receipt.json"));
+  const result = (["verified", "listed", "not-checked"] as const).find((r) => r === receipt?.attestation?.result) ?? "unknown";
+  if (result !== "not-checked") return { result };
+  // The words of release-fetch.mjs. One without gh names both, and the last question decided. Its text itself is not shown.
+  const reason = typeof receipt?.attestation?.reason === "string" ? receipt.attestation.reason : "";
+  const why = receipt?.source === "folder" ? "folder" : reason.endsWith("in a form not known here") ? "form" : /^gh (?:was not found on PATH|is too old|is not signed in)/.test(reason) ? "gh" : null;
+  return { result, ...(why ? { why } : {}) };
 }
 
 /** The newest core release the release check listed (modules/updates/jobs/release-check: GitHub Releases for an artifact core). */
@@ -398,6 +416,7 @@ async function installStatus(withMigrations: boolean): Promise<InstallStatus> {
     behind: behind ?? null,
     ahead: ahead ?? null,
     newerRelease,
+    ...(artifact ? { proof: releaseProof(ROOT) } : {}),
     // A release artifact has no git and nothing to change.
     uncommitted: artifact ? 0 : changesIn(status),
     migrations: mig.rows,

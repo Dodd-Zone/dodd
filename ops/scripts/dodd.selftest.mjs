@@ -10,9 +10,11 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { launchStrategy } from './lib/launch-strategy.mjs';
 import { adapterAction } from './adapter-action.mjs';
-import { hostTools, windowsConsoleLaunch } from './lib/action-runtime.mjs';
+import { available, hostTools, windowsConsoleLaunch } from './lib/action-runtime.mjs';
+import { windowsPowerShell } from '../../packages/core-lib/src/program-paths.mjs';
 import { flipLink } from './lib/versions.mjs';
 import { freePort } from './lib/free-port.mjs';
+import { holdsSecret } from '../../packages/core-lib/src/child-process.mjs';
 import { classifyPackFolder, installedIdentity } from '../../packages/core-lib/src/pack-gate.mjs';
 
 // The caller's own DODD_* switches (a port, a workspace, a job) must not steer what is tested here.
@@ -117,7 +119,8 @@ for (const name of ['start.sh', 'start.bat']) {
 write(path.join(fakeCore, 'package.json'), '{"name":"fixture","version":"0.0.0","packageManager":"pnpm@9.15.0"}');
 const credentialKeys = ['DODD_MCP_BRIDGE_TOKEN', 'DODD_MCP_BRIDGE_HEADERS', 'JARVIS_MCP_BRIDGE_TOKEN', 'JARVIS_MCP_BRIDGE_HEADERS'];
 const probeBin = path.join(tmp, 'probe-bin');
-for (const name of hostTools(process.platform, process.arch).stop) {
+// Windows PowerShell has a full path: it needs no stand-in.
+for (const name of hostTools(process.platform, process.arch).stop.filter((n) => !path.isAbsolute(n))) {
   write(path.join(probeBin, name), '#!/bin/sh\nexit 0\n');
   fs.chmodSync(path.join(probeBin, name), 0o755);
 }
@@ -223,7 +226,7 @@ write(consoleBackend, "import fs from 'node:fs'; fs.writeFileSync(process.argv[2
 const consoleArgv = ['with spaces', '&|<>^%!literal%', '"quoted"', '$(must remain data)'];
 const desktop = windowsConsoleLaunch([consoleBackend, consoleResult, ...consoleArgv]);
 assert.equal(desktop.command, 'cmd.exe');
-assert.deepEqual(desktop.args.slice(0, 8), ['/d', '/c', 'start', '"Dodd dashboard"', 'cmd.exe', '/d', '/k', 'powershell.exe']);
+assert.deepEqual(desktop.args.slice(0, 8), ['/d', '/c', 'start', '"Dodd dashboard"', 'cmd.exe', '/d', '/k', windowsPowerShell()]);
 if (process.platform === 'win32') {
   const launched = spawnSync('powershell.exe', ['-NoProfile', '-EncodedCommand', desktop.args.at(-1)], {
     encoding: 'utf8', windowsHide: true,
@@ -552,15 +555,32 @@ fs.rmSync(pack);
   // root and a share on Windows, a name with a backslash elsewhere.
   write(refusal, 'receipt-missing');
   for (const at of process.platform === 'win32' ? [path.parse(tmp).root, '\\\\server\\share\\ws'] : [path.join(tmp, 'ws\\'), path.join(tmp, 'a\\b')]) {
-    const said = [];
-    const { log, error } = console;
-    console.log = () => {};
-    console.error = (...words) => said.push(words.join(' '));
-    try {
-      assert.equal(await adapterAction({ entry: adapter, buildEntry: build, verb: 'start', ws: at, core: root, port: made, env }), 1);
-    } finally { Object.assign(console, { log, error }); }
-    assert.match(said[0], /No command is shown/, at);
-    assert.doesNotMatch(said.join('\n'), /^\s+node /m, at);
+    // Windows answers UNKNOWN for a share that is not there. Every system does so here, without asking the network.
+    const share = at !== path.parse(at).root && (process.platform === 'win32' ? path.parse(at).root : at);
+    // The caller's own secrets stay out; with a made-up one, a note about what can't be read comes before the sentence.
+    const plain = Object.fromEntries(Object.entries(env).filter(([name, value]) => !holdsSecret(name, value)));
+    for (const secret of [{}, { MADE_UP_PASSWORD: 'made-up-value-4712' }]) {
+      const said = [];
+      const { log, error } = console;
+      const { readFileSync, readdirSync, statSync } = fs;
+      const unknown = read => function (file, ...rest) {
+        if (share && String(file).startsWith(share)) throw Object.assign(new Error('UNKNOWN: unknown error'), { code: 'UNKNOWN' });
+        return read.call(this, file, ...rest);
+      };
+      Object.assign(fs, { readFileSync: unknown(readFileSync), readdirSync: unknown(readdirSync), statSync: unknown(statSync) });
+      console.log = () => {};
+      console.error = (...words) => said.push(words.join(' '));
+      try {
+        assert.equal(await adapterAction({ entry: adapter, buildEntry: build, verb: 'start', ws: at, core: root, port: made, env: { ...plain, ...secret } }), 1);
+      } finally { Object.assign(console, { log, error }); Object.assign(fs, { readFileSync, readdirSync, statSync }); }
+      const why = `${at}: ${said.join('\n')}`;
+      assert.ok(said.some(line => /^Dodd was not started: .*No command is shown/.test(line)), why);
+      assert.doesNotMatch(said.join('\n'), /^\s+node /m, at);
+      assert.equal(said.join('\n').includes('made-up-value'), false, at);
+      const notes = said.filter(line => line.startsWith('[dodd] handed to '));
+      if (share) assert.equal(notes.length, secret.MADE_UP_PASSWORD ? 1 : 0, why);
+      if (notes.length) assert.match(notes[0], /can't be read \(UNKNOWN\).*: MADE_UP_PASSWORD$/, why);
+    }
   }
   fs.rmSync(refusal);
 
@@ -710,6 +730,8 @@ write(path.join(oldCore, 'ops/scripts/upgrade.mjs'), `
     if (process.env.NODE_ENV === 'production') throw new Error('maintenance install inherited production-only mode');
     fs.appendFileSync(${asJS(trace)}, 'upgrade\\n');
     flipLink(${asJS(coreLink)}, ${asJS(newCore)});
+    console.log('Checking the install:\\n  warn  Dodd\\'s rules: a row of doctor');
+    console.log('Dodd\\'s rules: a made-up line.\\nDodd\\'s rules, by hand: a made-up step.');
   } else if (process.argv.includes('rollback')) {
     // The rollback's outcomes update.mjs must tell apart (the marker names one). verified: #40's refusal, another
     // installer holds versions/.install.lock; nothing moved. rolling-back: it stopped part-way. rollback-incomplete:
@@ -755,7 +777,9 @@ write(path.join(module, 'adapter.mjs'), fixtureContext + `
     console.log(built === version ? 'ready' : 'receipt-stale');
     process.exitCode = built === version ? 0 : 1;
   } else if (args[0] === 'start') {
-    const server = net.createServer(socket => socket.end());
+    // Answers the page an update asks for after the start (lib/page-check.mjs).
+    const { createServer } = await import('node:http');
+    const server = createServer((q, r) => r.end('<p data-update-check="ok">'));
     server.listen(Number(opt('--port')), '127.0.0.1', () => {
       setTimeout(() => server.close(), 2000);
     });
@@ -854,6 +878,7 @@ assert.match(readStatus().error, /the new release did not start: Launch adapter 
 // `dodd update` says what happened: the state, the plan and where the log is.
 assert.match(buildFailure.stdout, /Not updated: the update was rolled back: the new release did not start/);
 assert.match(buildFailure.stdout, /planned: core 1\.0\.0 -> 2\.0\.0/);
+assert.ok(!buildFailure.stdout.includes('made-up') && !readStatus().rules, "an update that went back claims nothing about Dodd's rules");
 assert.ok(buildFailure.stdout.includes(`log: ${readStatus().log}`), buildFailure.stdout);
 assert.match(fs.readFileSync(readStatus().log, 'utf8'), /fixture compiler failed/);
 
@@ -946,6 +971,8 @@ assert.deepEqual(readTrace(), ['stop:1.0.0', 'upgrade', 'check:2.0.0', 'build:2.
 assert.equal(readStatus().state, 'updated');
 assert.match(buildSuccess.stdout, /^Dodd update: workspace .*, port \d+\. Log: /m);
 assert.match(buildSuccess.stdout, /\nUpdated\.\n  changed: core 1\.0\.0 -> 2\.0\.0\n/);
+assert.match(buildSuccess.stdout, /\n  Dodd's rules: a made-up line\.\n  Dodd's rules, by hand: a made-up step\.\n  log: /);
+assert.deepEqual(readStatus().rules, ["Dodd's rules: a made-up line.", "Dodd's rules, by hand: a made-up step."], 'for the dashboard, without the row of doctor');
 assert.ok(buildSuccess.stdout.includes(`core folder: ${fs.realpathSync.native(newCore)} (was ${fs.realpathSync.native(oldCore)})`), buildSuccess.stdout);
 assert.ok(buildSuccess.stdout.includes(`log: ${readStatus().log}`), buildSuccess.stdout);
 assert.ok(buildSuccess.stdout.includes(`roll back: dodd stop --port ${port}, then dodd rollback --yes --port ${port}, then dodd start --port ${port}`), buildSuccess.stdout);
@@ -971,6 +998,8 @@ write(path.join(ws, 'dodd.config.yaml'), 'instance:\n  name: fixture\n  kind: pe
 assert.equal((await launchStrategy(ws, root)).name, 'staging');
 assert.deepEqual(hostTools('linux', 'x64').stop, []); // it reads /proc
 assert.deepEqual(hostTools('darwin', 'arm64').stop, ['lsof', 'ps']);
+assert.deepEqual(hostTools('win32', 'x64').stop, [windowsPowerShell()]);
+assert.deepEqual([process.execPath, `${process.execPath}-gone`].map((f) => available(f, { PATH: '' })), [true, false], 'a full path is looked at as it stands');
 assert.throws(() => hostTools('freebsd', 'x64'), /unsupported-platform/);
 
 // Windows, the real START path: a restart whose first attempt is still starting when the next one begins.

@@ -4,6 +4,7 @@ export { nextFireIso, isSeedRecord } from "./catchup.ts";
 export { executeJob } from "./execute.ts";
 export {
   openJobsService,
+  listedJobs,
   listJobsWithState,
   jobDetail,
   triggerJob,
@@ -40,7 +41,7 @@ export type {
 } from "./service.ts";
 // The one config.yaml parser. Re-exported so consumers (the dashboard) read job
 // definitions through the same schema the scheduler validates against.
-export { discoverJobs, effectiveEnabled, loadWorkspaceConfig, listModules, moduleContributions, packGateFiles, resolveModuleConfig } from "@dodd/job-config";
+export { discoverJobs, effectiveEnabled, isListedJob, loadWorkspaceConfig, listModules, moduleContributions, packGateFiles, resolveModuleConfig } from "@dodd/job-config";
 export { discoverJobDefinitions, jobSources } from "./discover.ts";
 export { standsAt, unreadableDefinitions } from "./unreadable-definitions.ts";
 export type { ModuleInfo, PageContribution } from "@dodd/job-config";

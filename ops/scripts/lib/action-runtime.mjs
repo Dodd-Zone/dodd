@@ -3,22 +3,24 @@ import path from 'node:path';
 import net from 'node:net';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, wholeEnv } from '../../../packages/core-lib/src/child-process.mjs';
+import { windowsPowerShell } from '../../../packages/core-lib/src/program-paths.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { withoutMcpBridgeCredentials } from '../../../packages/core-lib/src/mcp-bridge-env.mjs';
 import { capturePnpm } from './pnpm.mjs';
 import { stateDirOf } from './legacy-names.mjs';
 
 export function hostTools(platform, arch) {
   if (!['win32', 'linux', 'darwin'].includes(platform) || !['arm64', 'x64'].includes(arch)) throw new Error('unsupported-platform');
   return platform === 'win32'
-    ? { stop: ['powershell.exe'], opener: 'cmd.exe' }
+    ? { stop: [windowsPowerShell()], opener: 'cmd.exe' }
     : { stop: platform === 'linux' ? [] : ['lsof', 'ps'], opener: platform === 'darwin' ? 'open' : 'xdg-open' };
 }
 
+/** Whether the program is there: a full path as it stands, a name in the folders of PATH. */
 export function available(command, env) {
   const search = env.PATH ?? env.Path ?? '';
-  return search.split(path.delimiter).filter(path.isAbsolute).some(dir => {
+  const dirs = path.isAbsolute(command) ? [''] : search.split(path.delimiter).filter(path.isAbsolute);
+  return dirs.some(dir => {
     const f = path.join(dir, command);
     try { fs.accessSync(f, fs.constants.X_OK); return fs.statSync(f).isFile(); } catch { return false; }
   });
@@ -26,7 +28,7 @@ export function available(command, env) {
 
 export function pnpmVersion(core, env) {
   const result = capturePnpm(['--version'], { cwd: core, env: {
-    ...withoutMcpBridgeCredentials(env), COREPACK_ENABLE_NETWORK: '0', COREPACK_ENABLE_AUTO_PIN: '0',
+    ...env, COREPACK_ENABLE_NETWORK: '0', COREPACK_ENABLE_AUTO_PIN: '0',
   } });
   return result.status === 0 && result.output.trim().match(/^\d+\.\d+\.\d+$/m)?.[0] || null;
 }
@@ -38,7 +40,8 @@ export function run(command, args, options = {}) {
 
 export function runNode(file, args, env, options) {
   // Some compatibility scripts compare argv[1] literally with import.meta.url.
-  return run(process.execPath, [fs.realpathSync(file), ...args], { env, ...options });
+  // Dodd itself in a new process: it hands on what the programs behind it need.
+  return run(process.execPath, [fs.realpathSync(file), ...args], { env: wholeEnv(env), ...options });
 }
 
 export function listening(port) {
@@ -58,7 +61,7 @@ export function windowsConsoleLaunch(start) {
   const spec = Buffer.from(JSON.stringify({ node: process.execPath, runtime: fileURLToPath(import.meta.url) })).toString('base64');
   const script = `$ErrorActionPreference='Stop'; $spec=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${spec}'))|ConvertFrom-Json; & ([string]$spec.node) ([string]$spec.runtime) --dashboard-console '${payload}'; exit $LASTEXITCODE`;
   return { command: 'cmd.exe', args: ['/d', '/c', 'start', '"Dodd dashboard"', 'cmd.exe', '/d', '/k',
-    'powershell.exe', '-NoLogo', '-NoProfile', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')] };
+    windowsPowerShell(), '-NoLogo', '-NoProfile', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')] };
 }
 
 /** DODD_NO_BROWSER=1: never open a browser or start a dashboard; print the URL instead.
@@ -88,10 +91,10 @@ export async function openLocal({ port, opener, env, start, workspace, path: pag
         const console = windowsConsoleLaunch(start);
         // Hide only this short-lived broker. START creates a separate visible
         // CMD /k dashboard console, preserving the desktop shortcut behavior.
-        child = spawn(console.command, console.args, { env: { ...env, DODD_CONSOLE: '1' },
+        child = spawn(console.command, console.args, { env: wholeEnv({ ...env, DODD_CONSOLE: '1' }),
           detached: true, windowsHide: true, windowsVerbatimArguments: true, stdio: 'ignore' });
       } else {
-        child = spawn(process.execPath, start, { env, detached: true, windowsHide: true, stdio: ['ignore', fd, fd] });
+        child = spawn(process.execPath, start, { env: wholeEnv(env), detached: true, windowsHide: true, stdio: ['ignore', fd, fd] });
       }
       await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });
       child.unref();
@@ -111,7 +114,7 @@ export async function openLocal({ port, opener, env, start, workspace, path: pag
     console.error(`Port ${port}: dashboard ownership for this workspace is unverified; left alone. Open its known URL manually or start the owning workspace explicitly.`);
     return 2;
   }
-  if (!opener || run(opener, openerArgs(opener, url), { env: withoutMcpBridgeCredentials(env), windowsVerbatimArguments: opener === 'cmd.exe' }) !== 0) {
+  if (!opener || run(opener, openerArgs(opener, url), { env, windowsVerbatimArguments: opener === 'cmd.exe' }) !== 0) {
     console.log('Open this URL in your browser:', url);
   }
   return 0;

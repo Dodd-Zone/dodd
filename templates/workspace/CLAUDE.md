@@ -1,9 +1,10 @@
 # My Dodd workspace
 
-The Dodd core instructions are imported below (edit the path to point at your
-core checkout). Add an org pack's fragment the same way, then your own notes.
+Dodd's own rules are in `.claude/rules/dodd-core.md`. Dodd writes that file again at
+each update, so don't edit it: your notes go here. For an org pack, add a line with
+`@` and the path of its `CLAUDE.fragment.md`.
 
-@../dodd-core/CLAUDE.core.md
+@.claude/rules/dodd-core.md
 
 ## About this workspace
 

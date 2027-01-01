@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { coreRulesText } from '../../packages/core-lib/src/core-rules.mjs';
 import { launchStrategy } from './lib/launch-strategy.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { addModuleRoot } from './lib/module-roots.mjs';
@@ -57,6 +58,7 @@ function fakeCore(dir) {
   fs.cpSync(path.join(core, 'templates', 'workspace'), path.join(dir, 'templates', 'workspace'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'packages', 'core-lib', 'src'), { recursive: true });
   fs.copyFileSync(path.join(core, 'packages/core-lib/src/pack-catalog.json'), path.join(dir, 'packages/core-lib/src/pack-catalog.json'));
+  fs.copyFileSync(path.join(core, 'CLAUDE.core.md'), path.join(dir, 'CLAUDE.core.md'));
   fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"fixture","version":"0.0.0"}\n');
   return dir;
 }
@@ -127,7 +129,8 @@ async function main() {
   assert.equal(read(ws, '.gitignore'), GITIGNORE.join('\n') + '\n');
   assert.equal(yaml.parse(read(ws, 'dodd.config.yaml')).identity.name, 'Test User');
   assert.equal(JSON.parse(read(ws, '.claude/settings.json')).extraKnownMarketplaces.dodd.source.path, path.join(org, 'dodd-core').split(path.sep).join('/'));
-  assert.match(read(ws, 'CLAUDE.md'), /^@\.\.\/dodd-core\/CLAUDE\.core\.md$/m);
+  assert.deepEqual(read(ws, 'CLAUDE.md').match(/^@.*$/gm), ['@.claude/rules/dodd-core.md'], "Dodd's rules are the only import: an older Dodd's Codex sync finds them only through one, and nothing outside the workspace is imported");
+  assert.equal(read(ws, '.claude/rules/dodd-core.md'), coreRulesText(read(core, 'CLAUDE.core.md'), JSON.parse(read(core, 'package.json')).version), "Dodd's rules are in the workspace");
   assert.ok(!fs.existsSync(path.join(ws, '.dodd')), 'no state folder yet');
   if (spawnSync('git', ['--version']).status === 0) assert.ok(fs.existsSync(path.join(ws, '.git')), 'git init ran');
   if (process.platform !== 'win32') assert.equal(fs.statSync(path.join(ws, 'start.sh')).mode & 0o111, 0o111, 'start.sh is executable');
@@ -139,6 +142,7 @@ async function main() {
   assert.deepEqual({ ...installs.installs[0], at: null }, { org: R(org), workspace: R(ws), kind: fs.existsSync(path.join(core, '.git')) ? 'git' : 'source', version: JSON.parse(read(core, 'package.json')).version, at: null });
   assert.match(first.text, /DODD_NO_BROWSER is set, so nothing was started/);
   assert.equal(first.calls.length, 0, 'no packs, sync or start under --yes without --packs/--sync and DODD_NO_BROWSER');
+  assert.match(first.lines.slice(-3).join('\n'), /^To stop Dodd: .+\nTo start it again: .+ start --background\b/, 'the last lines under DODD_NO_BROWSER, too');
   step('--yes makes the org, the workspace and the install record; launchers pass launch-strategy');
 
   // The branch commit-content needs, whatever Git's own default is; a repository that is there keeps its branch.
@@ -187,6 +191,48 @@ async function main() {
   assert.match(again.text, /1 file\(s\) created/);
   assert.match(again.text, /Kept your version of: \.claude\/rules\/content\.md, start\.sh/);
   assert.doesNotMatch(again.text, /Kept[^\n]*dodd\.config\.yaml/, 'the config is the user\'s to edit: no notice');
+  // Dodd's rules: an older copy is written again, an edited one stays, and with the old import the update does it.
+  const copy = path.join(ws, '.claude/rules/dodd-core.md'), good = read(copy), mine = read(ws, 'CLAUDE.md');
+  fs.writeFileSync(copy, coreRulesText('older rules\n'));
+  await runSetup(['--yes', '--org', org], { home });
+  assert.equal(read(copy), good, 'an older copy is written again');
+  const newer = coreRulesText('newer rules\n', '99.0.0');
+  fs.writeFileSync(copy, newer);
+  const left = await runSetup(['--yes', '--org', org], { home });
+  assert.equal(read(copy), newer, "a newer Dodd's copy stays");
+  assert.match(left.text, /^Dodd's rules: \.claude\/rules\/dodd-core\.md is from Dodd 99\.0\.0, newer than this Dodd \(.+\), so it stays as it is\.$/m);
+  fs.writeFileSync(copy, `${good}mine\n`);
+  await runSetup(['--yes', '--org', org], { home });
+  assert.equal(read(copy), `${good}mine\n`, 'an edited copy stays');
+  fs.rmSync(copy);
+  fs.writeFileSync(path.join(ws, 'CLAUDE.md'), '@../dodd-core/CLAUDE.core.md\n');
+  const waits = /^Dodd's rules: this workspace doesn't have the ones of this Dodd yet, and setup doesn't change your (CLAUDE\.md|own file)\. Run this once: node ".+migrate\.mjs" --ws ".+" --apply$/m;
+  const old = await runSetup(['--yes', '--org', org], { home });
+  assert.ok(!fs.existsSync(copy) && read(ws, 'CLAUDE.md') === '@../dodd-core/CLAUDE.core.md\n', 'with the old import the rules would load twice: left to the migration');
+  assert.equal(waits.exec(old.text)?.[1], 'CLAUDE.md', 'setup says so, with the command');
+  fs.mkdirSync(path.dirname(copy), { recursive: true });
+  for (const there of [good, "<!-- Dodd's own rules -->\n"]) {
+    fs.writeFileSync(copy, there);
+    assert.match((await runSetup(['--yes', '--org', org], { home })).text, /^Dodd's rules: CLAUDE\.md still imports the ones in the folder of Dodd, and setup doesn't change your CLAUDE\.md\. Run this once: node ".+migrate\.mjs" --ws ".+" --apply$/m, 'the old import beside a copy is named, too');
+    assert.equal(read(copy), there);
+  }
+  fs.writeFileSync(path.join(ws, 'CLAUDE.md'), mine);
+  fs.writeFileSync(copy, 'My own notes.\n');
+  const foreign = await runSetup(['--yes', '--org', org], { home });
+  assert.equal(read(copy), 'My own notes.\n', "the owner's own file of that name is left to the migration, too");
+  assert.equal(waits.exec(foreign.text)?.[1], 'own file', 'and setup says so');
+  fs.rmSync(copy);
+  assert.doesNotMatch((await runSetup(['--yes', '--org', org], { home })).text, /Dodd's rules:/, 'nothing is said when setup writes them itself');
+  fs.rmSync(copy);
+  fs.writeFileSync(path.join(home, 'between.md'), `@${path.join(core, 'CLAUDE.core.md')}\n`);
+  fs.writeFileSync(path.join(ws, 'CLAUDE.md'), '@~/between.md\n');
+  await runSetup(['--yes', '--org', org], { home });
+  assert.equal(read(copy), good, 'rules that come through a file in the home folder do not keep the copy away');
+  fs.writeFileSync(copy, `${good.split('\n')[0]}\n`);
+  await runSetup(['--yes', '--org', org], { home });
+  assert.equal(read(copy), `${good.split('\n')[0]}\n`, 'a copy cut down to its first line stays');
+  fs.writeFileSync(copy, good);
+  fs.writeFileSync(path.join(ws, 'CLAUDE.md'), mine);
   const third = await runSetup(['--yes', '--org', org], { home });
   assert.match(third.text, /already complete/);
   assert.equal(JSON.parse(read(home, '.dodd', 'installs.json')).installs.length, 1, 'a re-run replaces its own record');
@@ -206,6 +252,17 @@ async function main() {
   assert.equal(rec.default, R(org2));
   assert.deepEqual(rec.installs.map((i) => i.org), [R(org), R(org2)], 'other orgs stay recorded');
   step('the marketplace placeholder is filled in an existing workspace; other installs stay');
+
+  // The template's CLAUDE.md imports the copy, so a new workspace has it even when a folder above brings the rules.
+  const orgRules = path.join(tmp, 'org with rules');
+  fs.mkdirSync(orgRules, { recursive: true });
+  fs.writeFileSync(path.join(orgRules, 'CLAUDE.md'), `@${path.join(core, 'CLAUDE.core.md')}\n`);
+  const homeRules = path.join(tmp, 'home of rules');
+  fs.mkdirSync(path.join(homeRules, '.claude'), { recursive: true });
+  fs.copyFileSync(path.join(orgRules, 'CLAUDE.md'), path.join(homeRules, '.claude', 'CLAUDE.md'));
+  const above = await runSetup(['--yes', '--org', orgRules], { home: homeRules });
+  assert.equal(above.code, 0, above.text);
+  assert.ok(fs.existsSync(path.join(orgRules, 'dodd', '.claude/rules/dodd-core.md')), 'the import leads to a file');
 
   // 8. Refusals: a non-Dodd default folder under --yes, another core in the org, a cancelled prompt.
   const home3 = path.join(tmp, 'home three');
@@ -391,6 +448,40 @@ async function main() {
   assert.match(rewire.text, /added \.\.\/packages\/dodd-pack-github\/modules to moduleRoots/);
   assert.ok(yaml.parse(read(cfg9)).moduleRoots.includes('../packages/dodd-pack-github/modules'));
   assert.match(read(org9, 'dodd', 'CLAUDE.md'), /^@\.\.\/packages\/dodd-pack-github\/CLAUDE\.fragment\.md$/m, 'the import comes back on a re-run');
+  // A chosen pack that is not there afterwards: named at the end, no "Done", exit code 1. The others are installed all the same.
+  const org10 = path.join(tmp, 'org ten');
+  const failing = (repoOf) => (file, args) => {
+    const repo = repoOf(args[1]);
+    if (!repo) return { status: 1, stdout: '', stderr: 'fetch failed\n' };
+    fs.mkdirSync(path.join(org10, 'packages', repo), { recursive: true });
+    return { status: 0, stdout: `Add it to moduleRoots:\n  - ../packages/${repo}/modules\n`, stderr: '' };
+  };
+  const chosen = ['--yes', '--org', org10, '--sync', 'none', '--no-git', '--packs', 'widget,github'];
+  for (const extra of [[], ['--no-start']]) {
+    const partly = await runSetup([...chosen, ...extra], { home: home6, gitAvailable: true, inLayout: true, runner: failing((id) => (id === 'github' ? 'dodd-pack-github' : null)) });
+    assert.equal(partly.code, 1, partly.text);
+    assert.match(partly.text, /widget was not installed: fetch failed/);
+    assert.match(partly.text, /^Not finished: the pack widget\. /m);
+    assert.doesNotMatch(partly.text, /Done\./);
+  }
+  assert.deepEqual(yaml.parse(read(org10, 'dodd', 'dodd.config.yaml')).moduleRoots, ['../packages/dodd-pack-github/modules']);
+  // What helps depends on the reason; "run setup again" is said only where it does.
+  const ending = (r) => [r.code, r.text.match(/^Not (?:finished|installed): .*$/gm), /Done\./.test(r.text)];
+  assert.deepEqual(ending(await runSetup(chosen, { home: home6, gitAvailable: false, inLayout: true })), [1, ['Not finished: the pack widget. Install Git, then run setup again.'], false]);
+  for (const gitAvailable of [true, false]) {
+    const source = await runSetup(chosen, { home: home6, gitAvailable, inLayout: false });
+    assert.deepEqual(ending(source), [1, ["Not finished: the pack widget. This core is a source install, where setup can't install packs: add it by hand (docs/setup.md, section 4)."], false]);
+    assert.match(source.text, /^Packs: this core is not in the versions layout, so/m);
+  }
+  const elsewhere = () => ({ status: 1, stdout: '', stderr: "platform-unsupported: the pack 'widget' runs only on Windows, not on this system; nothing was installed\n" });
+  const notHere = "Not installed: the pack widget. It isn't made for this system, so there is nothing to do.";
+  assert.deepEqual(ending(await runSetup(chosen, { home: home6, gitAvailable: true, inLayout: true, runner: elsewhere })), [1, [notHere], false], 'a script that named the pack sees that it is not there');
+  const picked = await runSetup(['--org', org10, '--sync', 'none', '--no-git', '--no-start'], { home: home6, gitAvailable: true, inLayout: true, runner: elsewhere, answers: ['widget'] });
+  assert.match(picked.asked[0], /^Packs to install/);
+  assert.deepEqual(ending(picked), [0, [notHere], true], 'a person who picked it from the list has nothing left to do');
+  const mended = await runSetup(chosen, { home: home6, gitAvailable: true, inLayout: true, runner: failing(() => 'dodd-pack-widget') });
+  assert.deepEqual([mended.code, /Done\. /.test(mended.text)], [0, true], mended.text);
+  step('packs: a chosen pack that failed is named, and setup does not say Done');
   step('packs: manual outside the layout, installed through packs.mjs inside it, unknown ids refused, moduleRoots keeps comments');
 
   // 12. Start: DODD_NO_BROWSER prints; without it, setup runs `dodd open` (a stub here: nothing starts).
@@ -403,8 +494,23 @@ async function main() {
     assert.deepEqual(started.calls.at(-1), { script: 'dodd.mjs', args: ['open', '--ws', path.join(org6, 'dodd'), '--core', path.join(org6, 'dodd-core')] });
     const skipped = await runSetup(['--yes', '--org', org6, '--no-start'], { home: home6, env, runner: () => ({ status: 1, stdout: '', stderr: '' }) });
     assert.ok(!skipped.calls.some((c) => c.script === 'dodd.mjs'));
+
+    // The last lines: how to run Dodd where there is no command `dodd`. A clone is run by its script.
+    const last = (r) => r.lines.slice(-3);
+    const byScript = (action) => `node "${path.join(org6, 'dodd-core', 'ops', 'scripts', 'dodd.mjs')}" ${action} --ws "${path.join(org6, 'dodd')}"`;
+    for (const r of [started, skipped]) assert.deepEqual(last(r), [`To stop Dodd: ${byScript('stop')}`, `To start it again: ${byScript('start --background')}`, 'Where Dodd\'s texts write "dodd <command>", type it like these two lines.']);
+    const failed = await runSetup(['--yes', '--org', org6], { home: home6, env, runner: () => ({ status: 1, stdout: '', stderr: '' }) });
+    assert.deepEqual([failed.code, failed.lines.at(-1)], [1, 'Starting the dashboard (http://localhost:38472).'], 'after a failed start its own message is the last one');
+    // An installed release: npx, which works without the command.
+    const orgN = path.join(tmp, 'npx org'), release = path.join(orgN, 'dodd-core');
+    fakeCore(release);
+    fs.writeFileSync(path.join(release, 'dodd-release.json'), '{}');
+    const byNpx = await runSetup(['--yes', '--org', orgN], { home: path.join(tmp, 'home-npx'), env, core: release, runner: () => ({ status: 0, stdout: '', stderr: '' }) });
+    assert.match(byNpx.lines[0], /\(artifact\)/);
+    assert.deepEqual(last(byNpx).slice(0, 2), ['To stop Dodd: npx @dodd-zone/dodd@latest stop', 'To start it again: npx @dodd-zone/dodd@latest start --background']);
+    assert.match(last(byNpx)[2], /npm install -g @dodd-zone\/dodd/);
   } finally { if (saved !== undefined) process.env.DODD_NO_BROWSER = saved; }
-  step('start runs dodd open, never under DODD_NO_BROWSER or --no-start');
+  step('start runs dodd open, never under DODD_NO_BROWSER or --no-start; the last lines say how to run Dodd without the command dodd');
 
   // 13. Node and platform gates; a broken installs.json is replaced.
   await assert.rejects(setup(parseArgs(['--yes']), { home: home6, nodeVersion: '22.11.0', out() {} }), (e) => e.code === 'node-too-old');

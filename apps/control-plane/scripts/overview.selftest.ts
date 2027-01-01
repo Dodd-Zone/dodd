@@ -19,13 +19,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { OverviewPage, OverviewPart } from "../lib/pages/overview";
 import type { PageView } from "../lib/pages/page-view";
+import { calmZone } from "./lib/calm-zone";
 
 registerHooks({ resolve: (name, context, next) => next(name === "next/navigation" ? "next/dist/client/components/navigation.react-server.js" : name, context) });
 
 /** A second process, for the store of job runs: it is opened once for the life of a process. */
 const child = process.env.OVERVIEW_SELFTEST_WORKSPACE;
 const workspace = child ?? fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "dodd-overview-")));
-Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0", TZ: "UTC" });
+Object.assign(process.env, { DODD_HOME: workspace, DODD_SCHEDULER: "0", TZ: child ? process.env.TZ : calmZone() });
 for (const key of ["DODD_STAGING", "DODD_WORKSPACE", "DODD_GH_ACCOUNTS"]) delete process.env[key];
 
 const at = (rel: string) => path.join(workspace, rel);
@@ -64,7 +65,7 @@ async function main() {
     assert.equal(v.error, undefined);
     assert.deepEqual([v.waiting.value, v.overdue.value, v.dueToday.value, v.failing.value], [0, 0, 0, 0]);
     assert.deepEqual([v.projects, v.coming, v.done], [{ rows: [], more: 0, quiet: 0, unsure: false }, [], []]);
-    assert.deepEqual(v.health, { jobs: { dots: [], ok: 0, ended: 0, trouble: [], idle: "off" }, packs: { names: ["Acme"], behind: [], partial: false }, backup: "none" });
+    assert.deepEqual(v.health, { jobs: { dots: [], ok: 0, ended: 0, trouble: [], idle: "off" }, packs: { names: ["Acme"], behind: [], partial: false }, backup: "none", push: null });
     assert.deepEqual(Object.values(v.missing).flat(), []);
     assert.equal(v.flow!.length, 14);
   });
@@ -181,6 +182,40 @@ async function main() {
     pack("1.2.2");
     assert.deepEqual((await load()).health.packs, { names: ["Acme"], behind: null, partial: false }, "without its releases nothing says that it is current");
     assert.equal(Object.keys(health.backup as object).join(), "at", "where the backup is, is not sent to the page");
+  });
+
+  await check("a push that was stopped on purpose, until a good one", async () => {
+    const STOP = ".dodd/cache/content-push-stop.json", push = async () => (await load()).health.push;
+    const own = (...args: string[]) => assert.equal(spawnSync("git", ["-c", "user.name=t", "-c", "user.email=fixture", ...args], { cwd: workspace }).status, 0, args.join(" "));
+    assert.equal(await push(), null, "there is no record");
+    const stop = { why: "key", files: ["content/inbox/note.md"], more: 0 };
+    put(STOP, { ...stop, at: ago(1), selection: ["content"] });
+    assert.deepEqual(await push(), stop, "also where the workspace isn't in Git; when it was and what was asked for stay here");
+    for (const damaged of ["{", "null", "[]", { why: "key", files: [] }, { at: "soon", why: "key" }, { at: ago(1), why: 7 }]) {
+      put(STOP, damaged);
+      const v = await load();
+      assert.deepEqual([v.health.push, v.missing.health], [null, []], JSON.stringify(damaged));
+    }
+    put(STOP, { at: ago(1), why: "new", files: [1, "a.md"], more: "x", extra: true });
+    assert.deepEqual(await push(), { why: "new", files: ["a.md"], more: 0 });
+    const failed = { at: ago(1), since: ago(1), files: [], more: 0, selection: [] };
+    put(STOP, failed);
+    assert.equal(await push(), null, "one failure that can pass by itself has no reason yet");
+    put(STOP, { ...failed, why: "network", since: ago(5) });
+    assert.deepEqual(await push(), { why: "network", files: [], more: 0 });
+    own("init", "-q", "-b", "main");
+    own("commit", "-q", "--allow-empty", "-m", "One");
+    own("init", "-q", "--bare", "remote.git");
+    own("remote", "add", "origin", at("remote.git"));
+    put(STOP, { ...stop, at: ago(-1) });
+    own("push", "-q", "origin", "main");
+    assert.deepEqual(await push(), stop, "a push from before the stop");
+    put(STOP, { ...stop, at: ago(1) });
+    assert.equal(await push(), null, "a push by hand after it");
+    put(STOP, { ...failed, why: "rights" });
+    assert.equal(await push(), null, "also after one that failed");
+    own("update-ref", "-m", "fetch origin: fast-forward", "refs/remotes/origin/main", "HEAD");
+    for (const made of [STOP, "remote.git", ".git"]) fs.rmSync(at(made), { recursive: true });
   });
 
   await check("Since yesterday: only what is finished and stayed so", async () => {
@@ -481,6 +516,11 @@ async function main() {
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => {
-  if (!child) fs.rmSync(workspace, { recursive: true, force: true });
+  try {
+    if (!child) fs.rmSync(workspace, { recursive: true, force: true });
+  } catch (error) {
+    // This process has the store of job runs open until it ends, and Windows keeps a folder with an open file.
+    if (process.platform !== "win32") throw error;
+  }
   process.exit(process.exitCode ?? 0);
 });

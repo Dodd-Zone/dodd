@@ -4,6 +4,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { windowsPowerShell } from '../../../packages/core-lib/src/program-paths.mjs';
 import { selftestEnv } from '../../../packages/core-lib/src/test-env.mjs';
 import { killTree } from './service-supervisor.mjs';
 
@@ -22,7 +23,7 @@ export function suiteTimeoutMs(env = process.env) {
 export function describeTree(pid, { run = spawnSync } = {}) {
   const win = process.platform === 'win32';
   const r = win
-    ? run('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) - $($_.Name) $($_.CommandLine)" }'], { encoding: 'utf8', timeout: 15_000, windowsHide: true })
+    ? run(windowsPowerShell(), ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) - $($_.Name) $($_.CommandLine)" }'], { encoding: 'utf8', timeout: 15_000, windowsHide: true })
     : run('ps', ['-eo', 'pid=,ppid=,etimes=,args='], { encoding: 'utf8', timeout: 10_000 });
   const rows = String(r.stdout ?? '').split(/\r?\n/).map((l) => /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(l)).filter(Boolean)
     .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), age: m[3], cmd: m[4] }));

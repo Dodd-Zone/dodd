@@ -5,6 +5,7 @@ import {
 } from "@dodd/activation";
 import { WORKSPACE_ROOT } from "@/lib/config";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
+import { maskSecrets } from "@/lib/mask-secrets.mjs";
 import { activationRefusal, CHANGED, setRefusal } from "@/lib/review-refusal";
 
 export const dynamic = "force-dynamic";
@@ -33,7 +34,7 @@ export function GET() {
       receipts: listReceipts(WORKSPACE_ROOT),
     }, { headers });
   } catch (err) {
-    return NextResponse.json({ error: `activation read failed: ${(err as Error).message}` }, { status: 500, headers });
+    return NextResponse.json({ error: `activation read failed: ${maskSecrets((err as Error).message)}` }, { status: 500, headers });
   }
 }
 
@@ -89,6 +90,6 @@ async function decide(req: Request) {
         : action === "approve-current" ? CHANGED : activationRefusal(WORKSPACE_ROOT, group, body.expectedApprovedDigest as string | null, action === "approve-restore");
       return NextResponse.json({ error: err.message, code: err.code, ...(err.detail ? { detail: err.detail } : {}), ...refusal }, { status: STATUS[err.code] ?? 409, headers });
     }
-    return NextResponse.json({ error: (err as Error).message }, { status: 500, headers });
+    return NextResponse.json({ error: maskSecrets((err as Error).message) }, { status: 500, headers });
   }
 }

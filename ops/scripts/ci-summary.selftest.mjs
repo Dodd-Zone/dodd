@@ -38,6 +38,12 @@ check('a leg that was skipped fails when the change selected code', /not success
 check('a leg still without a conclusion fails', judgeRun({ needs: needsOk, event: 'push', code: 'true', jobs: swap(J(), 'checks (26)', '') }).length >= 1);
 check('a missing PR leg fails', judgeRun({ needs: needsOk, event: 'pull_request', code: 'true', jobs: without(J(), 'checks (26)') }).join() === 'matrix leg "checks (26)" is missing');
 check('no code selected (docs-only, a train landing): no leg is required and a skipped checks job passes', judgeRun({ needs: needsOk, event: 'push', code: 'false', jobs: [ok('changes'), { name: 'checks', status: 'completed', conclusion: 'skipped' }, { name: 'ci-summary', status: 'in_progress', conclusion: '' }] }).length === 0);
+{
+  const none = [ok('leak-scan'), { name: 'checks', status: 'completed', conclusion: 'skipped' }];
+  check('the first job was skipped (no leak scan, no choice): fails', /^changes skipped/.test(judgeRun({ needs: { changes: { result: 'skipped' }, checks: { result: 'skipped' } }, event: 'pull_request', code: '', groups: '', jobs: [{ name: 'leak-scan', status: 'completed', conclusion: 'skipped' }, none[1]] }).join()));
+  for (const code of ['', undefined]) check(`the first job passed without a choice (${JSON.stringify(code)}): fails, every test was skipped`, /did not say/.test(judgeRun({ needs: { changes: { result: 'success' }, checks: { result: 'skipped' } }, event: 'merge_group', code, groups: 'packages', jobs: none }).join()));
+  check('code selected but no group named: fails, every step was skipped', judgeRun({ needs: needsOk, event: 'push', code: 'true', groups: '', jobs: J() }).join() === 'changes named no test groups');
+}
 check('a needed job that failed fails', judgeRun({ needs: { ...needsOk, 'checks-scripts': { result: 'failure' } }, event: 'push', code: 'true', jobs: J() }).join() === 'checks-scripts failure');
 check('a needed job that was cancelled fails', judgeRun({ needs: { ...needsOk, 'leak-scan': { result: 'cancelled' } }, event: 'push', code: 'true', jobs: J() }).join() === 'leak-scan cancelled');
 check('any job of the run that failed fails, even one outside needs', /"extra" is failure/.test(judgeRun({ needs: needsOk, event: 'push', code: 'true', jobs: J({ name: 'extra', status: 'completed', conclusion: 'failure' }) }).join()));

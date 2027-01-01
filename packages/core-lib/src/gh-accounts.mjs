@@ -8,8 +8,8 @@
 // owner runs with that account's token (gh auth token --user <account>). Every
 // other command, and every command when the variable is unset, runs as gh's
 // active account, exactly as before. An explicit GH_TOKEN always wins.
-import { spawnSync } from "node:child_process";
-import { withoutMcpBridgeCredentials } from "./mcp-bridge-env.mjs";
+import { spawnSync } from "./child-process.mjs";
+import { ghStart } from "./program-paths.mjs";
 
 export { repoFromRemoteUrl } from "./repo-url.mjs";
 
@@ -135,13 +135,14 @@ export function ghEnvStrict(args, { user = null, env = process.env, runToken = l
 
 /** gh auth token --user <user>, with any ambient token removed so gh reads its own store. */
 function lookupToken(user) {
-  const env = withoutMcpBridgeCredentials(process.env);
+  const env = { ...process.env };
   delete env.GH_TOKEN;
   delete env.GITHUB_TOKEN;
   const fake = env.DODD_GH_BIN;
+  const gh = ghStart(env);
   const r = fake
     ? spawnSync(process.execPath, [fake, "auth", "token", "--user", user], { encoding: "utf8", windowsHide: true, env })
-    : spawnSync("gh", ["auth", "token", "--user", user], { encoding: "utf8", windowsHide: true, env });
+    : spawnSync(gh.command, ["auth", "token", "--user", user], { encoding: "utf8", windowsHide: true, env, cwd: gh.cwd });
   return r.status === 0 ? String(r.stdout).trim() : "";
 }
 

@@ -18,10 +18,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, wholeEnv } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { NODE_FLOOR, nodeFloor } from './lib/node-floor.mjs';
 import { noBrowser } from './lib/action-runtime.mjs';
+import { planCoreRules } from './lib/core-rules.mjs';
+import { CORE_RULES_FILE } from '../../packages/core-lib/src/core-rules.mjs';
 import { versionInfo } from './lib/versions.mjs';
 import { addModuleRoot } from './lib/module-roots.mjs';
 import { coreDist } from '../../packages/core-lib/src/core-dist.mjs';
@@ -135,17 +137,29 @@ function templateFiles(dir, base = dir) {
   }).sort();
 }
 
-/** The files the workspace needs: [{ rel, text, state: 'create' | 'same' | 'kept' }]. Never reads past `ws`. */
-export function planWorkspace({ core, ws, marketplace, name }) {
+/** The files the workspace needs: [{ rel, text, state: 'create' | 'same' | 'kept' }], and `newer` or `waiting`,
+ *  whose text is the sentence about it. Never reads past `ws`. */
+export function planWorkspace({ core, ws, marketplace, name, home }) {
   const tpl = path.join(core, 'templates', 'workspace');
   const wanted = templateFiles(tpl).filter((rel) => rel !== 'README.md')
     .map((rel) => ({ rel, text: fillTemplate(rel, fs.readFileSync(path.join(tpl, rel), 'utf8'), { marketplace, name }) }));
   wanted.push({ rel: 'README.md', text: WORKSPACE_README }, { rel: '.gitignore', text: GITIGNORE.join('\n') + '\n' });
-  return wanted.map((f) => {
+  const files = wanted.map((f) => {
     const at = path.join(ws, ...f.rel.split('/'));
     if (!fs.existsSync(at)) return { ...f, state: 'create' };
     return { ...f, state: lf(fs.readFileSync(at, 'utf8')) === lf(f.text) ? 'same' : 'kept' };
   });
+  // Dodd's rules: written when missing, and written again when older. What touches a file of the owner's (an import
+  // in CLAUDE.md, another file of that name) is migration 0021's, which can be undone.
+  const rules = planCoreRules(ws, core, { home });
+  if (rules.file && !rules.moved && !rules.claudeMd) files.push({ rel: CORE_RULES_FILE, text: rules.file, state: 'create' });
+  else if (rules.file || rules.claudeMd) {
+    const why = rules.file ? "this workspace doesn't have the ones of this Dodd yet" : 'CLAUDE.md still imports the ones in the folder of Dodd';
+    const quoted = (arg) => quoteCommandArg(arg, { quotes: 'double' });
+    files.push({ rel: CORE_RULES_FILE, state: 'waiting', text: `${why}, and setup doesn't change your ${rules.moved ? 'own file' : 'CLAUDE.md'}. Run this once: node ${quoted(path.join(core, 'ops', 'scripts', 'migrate.mjs'))} --ws ${quoted(ws)} --apply` });
+  }
+  if (rules.newer) files.push({ rel: CORE_RULES_FILE, text: rules.newer, state: 'newer' });
+  return files;
 }
 
 function writeAtomic(file, text, mode) {
@@ -218,7 +232,8 @@ const recorded = (rec, org) => rec.installs.some((i) => sameOrg(i?.org, org));
 const sameOrg = (a, b) => typeof a === 'string' && pathKey(realish(a)) === pathKey(realish(b));
 
 function defaultRunner(file, args, { env, capture = false }) {
-  const r = spawnSync(process.execPath, [file, ...args], { env, encoding: 'utf8', windowsHide: true, stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit' });
+  // Core scripts, `dodd open` among them, which starts Dodd: what that hands on is decided there.
+  const r = spawnSync(process.execPath, [file, ...args], { env: wholeEnv(env), encoding: 'utf8', windowsHide: true, stdio: capture ? ['ignore', 'pipe', 'pipe'] : 'inherit' });
   return { status: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
 }
 const gitOk = (args, cwd) => spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -332,7 +347,7 @@ export async function setup(o, io) {
     try { fallback = os.userInfo().username || fallback; } catch { /* no user name */ }
     name = o.yes ? fallback : String(await io.ask('Your name (for dodd.config.yaml)', fallback)).trim() || fallback;
   }
-  const files = planWorkspace({ core, ws: L.ws, marketplace: L.marketplace, name });
+  const files = planWorkspace({ core, ws: L.ws, marketplace: L.marketplace, name, home });
   const create = files.filter((f) => f.state === 'create');
   // Files the user is expected to edit are not worth a notice; a changed launcher or template is.
   const kept = files.filter((f) => f.state === 'kept' && !USER_FILES.has(f.rel));
@@ -347,6 +362,7 @@ export async function setup(o, io) {
     out(`Workspace ${L.ws}: ${create.length} file(s) created${placeholder ? ', core path filled in .claude/settings.json' : ''}.`);
   } else out(`Workspace ${L.ws}: already complete.`);
   if (kept.length) out(`Kept your version of: ${kept.map((f) => f.rel).join(', ')}`);
+  for (const f of files) if (f.state === 'newer' || f.state === 'waiting') out(`Dodd's rules: ${f.text}${f.state === 'newer' ? '.' : ''}`);
 
   // 4. git init for the workspace (its own history; .gitignore keeps secrets and state out).
   const gitAvailable = io.gitAvailable ?? gitOk(['--version']).status === 0;
@@ -377,27 +393,63 @@ export async function setup(o, io) {
     else if (native.recorded) out(`Native SQLite: better-sqlite3 rebuilt for Node ${io.nodeVersion ?? process.versions.node}; recorded in the install receipt.`);
     if (native.note) out(`Native SQLite: ${native.note}.`);
   }
-  await installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, catalog });
+  const missing = await installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, catalog });
 
   // 7. Harness sync: preview each change and apply it only with a yes.
   const unfinished = await syncHarnesses({ o, io, run, out, core, L, childEnv, home });
   // A script sees that the person has to act.
-  const done = unfinished.length ? 1 : 0;
+  const done = unfinished.length || missing.some((m) => m.why !== 'system' || o.packs) ? 1 : 0;
+
+  for (const [why, help] of Object.entries(PACK_HELP)) {
+    const ids = missing.filter((m) => m.why === why).map((m) => m.id);
+    if (ids.length) out(`${why === 'system' ? 'Not installed' : 'Not finished'}: ${ids.length === 1 ? 'the pack' : 'the packs'} ${ids.join(', ')}. ${help(ids.length === 1)}`);
+  }
 
   // 8. Start the dashboard. DODD_NO_BROWSER=1 never opens a browser or starts a dashboard: print the URL.
   const launcher = platform === 'win32' ? path.join(L.ws, 'start.bat') : path.join(L.ws, 'start.sh');
-  if (!o.start) { out(`${done ? '' : 'Done. '}Start the dashboard with ${launcher}, then open ${PROD_URL}.`); return done; }
-  if (noBrowser(env)) { out(`${done ? '' : 'Done. '}DODD_NO_BROWSER is set, so nothing was started: run ${launcher}, then open ${PROD_URL}.`); return done; }
+  const later = () => { for (const line of commandLines({ kind, L })) out(line); };
+  if (!o.start) { out(`${done ? '' : 'Done. '}Start the dashboard with ${launcher}, then open ${PROD_URL}.`); later(); return done; }
+  if (noBrowser(env)) { out(`${done ? '' : 'Done. '}DODD_NO_BROWSER is set, so nothing was started: run ${launcher}, then open ${PROD_URL}.`); later(); return done; }
   out(`Starting the dashboard (${PROD_URL}).`);
-  return run(path.join(core, 'ops', 'scripts', 'dodd.mjs'), ['open', '--ws', L.ws, '--core', L.coreLink], { env: childEnv }).status || done;
+  const started = run(path.join(core, 'ops', 'scripts', 'dodd.mjs'), ['open', '--ws', L.ws, '--core', L.coreLink], { env: childEnv }).status;
+  // After a start that failed its own message is the last thing to read.
+  if (!started) later();
+  return started || done;
 }
 
+/** The last lines: how to stop and start Dodd. After npx there is no command `dodd` yet, and Dodd's own texts use it. A clone is run by its
+ *  script: npm's `dodd` is for installed releases. */
+function commandLines({ kind, L }) {
+  const npx = kind === 'artifact';
+  // In double quotes always: Git Bash drops the backslashes of a bare Windows path.
+  const [script, ws] = [path.join(L.coreLink, 'ops', 'scripts', 'dodd.mjs'), L.ws].map((p) => quoteCommandArg(p, { quotes: 'double' }));
+  const command = (action) => (npx ? `npx @dodd-zone/dodd@latest ${action}` : `node ${script} ${action} --ws ${ws}`);
+  return [
+    `To stop Dodd: ${command('stop')}`,
+    `To start it again: ${command('start --background')}`,
+    npx ? 'Dodd\'s texts write "dodd" for "npx @dodd-zone/dodd@latest". To type it that way: npm install -g @dodd-zone/dodd (not needed; it can be refused where Node.js belongs to the system).'
+      : 'Where Dodd\'s texts write "dodd <command>", type it like these two lines.',
+  ];
+}
+
+/** What helps when a chosen pack is missing, by the reason. One that doesn't run on this system leaves nothing to do, so a person who
+ *  picked it from the list is done. A script that named it with --packs still gets exit code 1: it counts on the pack being there. */
+const PACK_HELP = {
+  system: (one) => `${one ? "It isn't" : "They aren't"} made for this system, so there is nothing to do.`,
+  git: () => 'Install Git, then run setup again.',
+  source: (one) => `This core is a source install, where setup can't install packs: add ${one ? 'it' : 'them'} by hand (docs/setup.md, section 4).`,
+  other: () => 'See the messages above, then run setup again.',
+};
+
+/** Installs the chosen packs. Returns the ones that are not in place afterwards, each with its reason (PACK_HELP). */
 async function installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, catalog }) {
   const free = Object.entries(catalog).filter(([, e]) => !fs.existsSync(path.join(L.org, 'packages', e.repo)));
-  if ((o.packs && !o.packs.length) || (o.yes && !o.packs) || (!o.packs && !free.length)) return;
-  if (!(io.inLayout ?? versionInfo(core)) || !gitAvailable) {
-    out(`Packs: ${!gitAvailable ? 'git is not installed' : 'this core is not in the versions layout'}, so packs install by hand for now (docs/setup.md §4). Catalog: ${free.map(([id]) => id).join(', ')}.`);
-    return;
+  if ((o.packs && !o.packs.length) || (o.yes && !o.packs) || (!o.packs && !free.length)) return [];
+  const inLayout = io.inLayout ?? versionInfo(core);
+  if (!inLayout || !gitAvailable) {
+    out(`Packs: ${inLayout ? 'git is not installed' : 'this core is not in the versions layout'}, so packs install by hand for now (docs/setup.md §4). Catalog: ${free.map(([id]) => id).join(', ')}.`);
+    // Git alone doesn't help a source install.
+    return (o.packs ?? []).filter((id) => free.some(([other]) => other === id)).map((id) => ({ id, why: inLayout ? 'git' : 'source' }));
   }
   let ids = o.packs;
   if (!ids) {
@@ -408,10 +460,11 @@ async function installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, 
   }
   // Loaded here: pack-host needs the core's node_modules, which a fresh clone has only after its first start.
   const { TRUSTED_SOURCES } = await import('../../packages/core-lib/src/pack-host.mjs');
+  const missing = [];
   for (const id of ids) {
     const entry = catalog[id];
     const source = TRUSTED_SOURCES[entry?.source];
-    if (!entry || !source) { out(`Packs: skipped ${id} (not in the catalog).`); continue; }
+    if (!entry || !source) { out(`Packs: skipped ${id} (not in the catalog).`); missing.push({ id, why: 'other' }); continue; }
     const dir = path.join(L.org, 'packages', entry.repo);
     let root = null;
     if (fs.existsSync(dir)) out(`Packs: ${id} is already installed.`);
@@ -419,13 +472,17 @@ async function installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, 
       const url = `https://${source.host}/${source.owner}/${entry.repo}.git`;
       const r = run(path.join(core, 'ops', 'scripts', 'packs.mjs'), ['install', id, '--ws', L.ws, '--core', L.coreLink, '--url', url, '--yes'], { env: childEnv, capture: true });
       out(r.stdout.trimEnd());
-      if (r.status !== 0) { out(`Packs: ${id} was not installed: ${r.stderr.trim()}`); continue; }
+      if (r.status !== 0) {
+        out(`Packs: ${id} was not installed: ${r.stderr.trim()}`);
+        missing.push({ id, why: /^platform-unsupported: /m.test(r.stderr) ? 'system' : 'other' }); // the code planInstall refuses with
+        continue;
+      }
       root = r.stdout.match(/moduleRoots[^\n]*\n\s+- (\S+)/)?.[1] ?? null;
     }
     if (!root && fs.existsSync(path.join(dir, 'modules'))) root = `../packages/${entry.repo}/modules`;
     try {
       if (root && addModuleRoot(core, L.ws, root)) out(`Packs: added ${root} to moduleRoots.`);
-    } catch { out(`Packs: moduleRoots was not changed; add ${root} to it yourself.`); }
+    } catch { out(`Packs: moduleRoots was not changed; add ${root} to it yourself.`); missing.push({ id, why: 'other' }); }
     const fragment = path.join(L.org, 'packages', entry.repo, 'CLAUDE.fragment.md');
     const md = path.join(L.ws, 'CLAUDE.md');
     const line = `@../packages/${entry.repo}/CLAUDE.fragment.md`;
@@ -434,6 +491,7 @@ async function installPacks({ o, io, run, out, core, L, childEnv, gitAvailable, 
       out(`Packs: added ${line} to CLAUDE.md.`);
     }
   }
+  return missing;
 }
 
 async function syncHarnesses({ o, io, run, out, core, L, childEnv, home }) {

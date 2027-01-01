@@ -24,7 +24,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from '../../../packages/core-lib/src/child-process.mjs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { configFileOf, stateDirOf } from './legacy-names.mjs';
@@ -151,7 +151,7 @@ export async function migrationStatus(ctx, migrations) {
       ctx.current = null;
     }
     let state = 'done';
-    let detail = rec.applied[m.id] ? `applied ${rec.applied[m.id].at.slice(0, 10)}` : '';
+    let detail = d.note || (rec.applied[m.id] ? `applied ${rec.applied[m.id].at.slice(0, 10)}` : '');
     if (d.manual) {
       state = rec.skipped[m.id] ? 'skipped' : 'manual';
       detail = d.manual;

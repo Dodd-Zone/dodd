@@ -1,7 +1,9 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { spawn } from "@dodd/core-lib/child-process";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveMcpBridgePort } from "@dodd/core-lib/mcp-ports";
+import { createInterface } from "node:readline";
+import { mcpBridgePortSentence, resolveMcpBridgePort } from "@dodd/core-lib/mcp-ports";
 
 export function mcpBridgePlan(input: {
   env: NodeJS.ProcessEnv; coreRoot: string; workspace: string; dashboardPort: number;
@@ -14,7 +16,7 @@ export function mcpBridgePlan(input: {
   const script = path.join(coreRoot, "services", "mcp", "bin", "mcp-bridge.mjs");
   if (!workspace || !exists(path.join(workspace, "content")) || !exists(script)) return { run: false, reason: "workspace or bridge launcher is missing" };
   const port = resolveMcpBridgePort(env);
-  if (port === undefined) return { run: false, reason: "invalid or reserved bridge port" };
+  if (port === undefined) return { run: false, reason: mcpBridgePortSentence(env) };
   if (!env.DODD_MCP_BRIDGE_URL?.trim() || !env.DODD_MCP_BRIDGE_TOKEN?.trim() || !env.DODD_MCP_BRIDGE_HEADERS?.trim()) return { run: false, reason: "bridge URL, token or authentication headers are missing" };
   return { run: true, script, port };
 }
@@ -48,11 +50,12 @@ export async function startMcpBridge(opts: {
     if (stopping) return;
     const started = Date.now();
     const proc = spawn(process.execPath, [plan.script], {
-      cwd: opts.workspace, windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
+      program: "mcp-bridge", needs: ["DODD_MCP_BRIDGE_TOKEN", "DODD_MCP_BRIDGE_HEADERS"], cwd: opts.workspace, windowsHide: true, stdio: ["ignore", "ignore", "pipe"],
       env: { ...env, DODD_MCP_BRIDGE_PARENT_PID: String(process.pid), DODD_HOME: opts.workspace },
     });
     child = proc;
-    proc.stderr?.on("data", (chunk) => console.error(String(chunk).trimEnd()));
+    // Whole lines: a key that a chunk cuts in two would be two lines, and no mask knows it then.
+    if (proc.stderr) createInterface({ input: proc.stderr }).on("line", (line) => console.error(line));
     proc.on("error", () => console.error("[dodd] MCP bridge process failed to start"));
     proc.on("close", () => {
       if (child === proc) child = undefined;

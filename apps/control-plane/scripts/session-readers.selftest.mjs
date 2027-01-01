@@ -575,7 +575,7 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
   check("claude: --by agents finds the worker's, and only it", farOf("agents") === [claude.id(1), "agent", ask].join(), farOf("agents"));
   check("claude: --by me finds the owner's, and only it", farOf("me") === [claude.id(2), "me", ask].join(), farOf("me"));
   check("claude: --all says who started each", farRows("--all").map((r) => r.startedBy).sort().join() === "agent,me", farRows("--all"));
-  check("claude: the plain list is the one of before", farRows().length === 0, farRows());
+  check("claude: the plain list shows both, too", farRows().map((r) => r.startedBy).sort().join() === "agent,me", farRows());
 }
 
 {
@@ -592,6 +592,10 @@ const CL = { CLAUDE_CONFIG_DIR: claudeHome };
   for (const [name, mask] of [["mask", maskSecrets], ["title", titleOf], ["search snippet", (t) => buildSnippet(`Look ${t}`, ["look"], 400)]]) {
     const bad = shownSecrets(mask);
     check(`${name}: ${SECRET_TEXTS.length} spellings leave no value`, bad.length === 0, bad);
+  }
+  {
+    const bad = shownSecrets((t) => titleOf(t.replaceAll("\n", "\r\n")));
+    check("title: the same with Windows line ends", bad.length === 0, bad);
   }
   check("mask: ordinary texts stay as they are", changedTexts(maskSecrets).length === 0, changedTexts(maskSecrets));
   for (const piece of ["aZ3_x-9Qk7", "a.b", "token"]) {

@@ -13,6 +13,15 @@ export const isPath = (text: string): boolean => /[\\/]/.test(text);
 /** The start of a path in a folder: "docs/". */
 export const inside = (folder: string): string => (/[\\/]$/.test(folder) ? folder : folder + separatorOf(folder));
 
+/** A whole path that was typed or pasted behind `start`, the folder that stood in the field, takes its place: "/ws//srv/app" is "/srv/app".
+ *  `was` is the text before this change: a deletion can leave a separator right behind `start`, and that is no new path. */
+export function instead(text: string, start: string, was: string = start): string {
+  const behind = (of: string) => (start && of.startsWith(start) ? of.slice(start.length) : '');
+  const whole = (of: string) => /^\s*"?([\\/]|~[\\/]|[a-z]:[\\/])/i.test(of);
+  const [rest, before] = [behind(text), behind(was)];
+  return whole(rest) && !whole(before) && !before.endsWith(rest) ? rest : text;
+}
+
 /** The folder of a path and the name in it: "docs/brand/lo" is "docs/brand" and "lo". A text without a separator is only a name. */
 export function splitPath(text: string): [folder: string, name: string] {
   const path = text.trimStart().replace(/^"/, '');

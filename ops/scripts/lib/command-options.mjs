@@ -31,6 +31,12 @@ export const COMMANDS = {
   stop: { about: "Stop this workspace's dashboard", equals: true, adapter: true, options: PORT },
   open: { about: 'Open the dashboard in the browser', equals: true, adapter: true, options: { ...PORT, '--path <page>': 'a page of it, such as /review/lessons' } },
   logs: { about: "Show the dashboard's log", options: { '-f, --follow': 'go on with new lines', '--lines <n>': 'how many', '--component <name>': 'only one part' } },
+  log: { about: 'Save a session log without the MCP server, by the rules of its tool session_log_write', usage: 'write --file <summary.md>', words: 1, hints: { '--dry-run': 'It writes, or says why not.' }, options: {
+    '--file <file>': 'the text to save, UTF-8, header included; it may lie anywhere', '--task <id or key>': "the task the session worked on; its links pick the mission",
+    '--if-version <version>': 'replace the log that is there: the version you have read, from your last save or from the refusal',
+    '--kind <kind>': "summary, handoff, learnings, interaction-log or checkpoint (default: by the file's name, else summary)",
+    '--session <id>': "the session (default: CLAUDE_CODE_SESSION_ID or CODEX_THREAD_ID, else the one the text's header names)",
+    '--home <missions/name>': 'the mission, when the session has no folder yet', '--slug <words>': "2-4 words for a new folder's name", '--date <YYYY-MM-DD>': "for a new folder's name (default today)" } },
   status: { about: 'Say whether the dashboard runs, and where', equals: true, options: { ...PORT, '--json': 'as JSON' } },
   update: { about: 'Update Dodd and its packs, and start the dashboard again', equals: true, hints: { '--dry-run': 'Did you mean --check?' }, options: { ...PORT,
     '--check': 'show what would change and what blocks it, as JSON; change nothing', '--only <pack>': 'that pack alone', '--from <folder>': 'offline: a folder with downloaded release files',
@@ -46,9 +52,11 @@ export const COMMANDS = {
   versions: { about: 'The release folders side by side: status, adopt, undo, rollback or gc; all but status only show, unless --yes', usage: '<status|adopt|undo|rollback|gc>', words: 1, options: { ...PORT,
     '--yes': 'do it', '--json': 'with status: as JSON', '--org <folder>': 'the org folder', '--revert-migrations': 'with rollback', '--reextract': 'with rollback', '--include-legacy': 'with gc: the old single checkouts too' } },
   release: { about: 'Release the core (maintainers)', usage: '<version> --prepare | --finish', words: 1, options: {
-    '--prepare': 'commit the release on stage, push it and open the pull request', '--finish': 'after its merge: tag it and publish the release', '--dry-run': 'check everything and show the plan; change nothing',
+    '--prepare': 'commit the release on stage, push it and open the pull request', '--finish': 'after its merge: tag it, and wait until the release is built and published', '--dry-run': 'check everything and show the plan; change nothing',
     '--gh-user <login>': 'the GitHub account', '--candidate-ref <ref>': 'with --prepare', '--no-smoke': "no check of the staging dashboard", '--no-publish': 'with --finish: no snapshot repositories',
-    '--bundle <folder>': 'with --finish: also write a bundle', '--ci-timeout <minutes>': 'how long to wait for CI', '--session <id>': 'the name in the release lock',
+    '--bundle <folder>': 'with --finish: also write a bundle', '--ci-timeout <minutes>': 'how long to wait for CI', '--release-timeout <minutes>': 'with --finish: how long to wait for the published release (default 60)', '--session <id>': 'the name in the release lock',
+    '--installed-core <folder>': 'with --prepare: the installed core, when it is not beside the workspace', '--staging <folder>': 'with --prepare: the staging copy, when it is not <org>/dev/<workspace>',
+    '--accept-skipped <check,...>': 'with --finish: go on without these checks: doctor, upgrade-plan, smoke, packs',
     '--dir <checkout>': 'another checkout', '--remote <name>': 'default origin', '--repo <owner/name>': "default: the remote's" }, inner: ['--no-push', '--skip-ci'] },
   publish: { about: 'Publish a release as a snapshot without history (maintainers)', usage: '<version>', words: 1, options: {
     '--repo <owner/name|url|path>': 'where to', '--dry-run': 'stop before the push', '--dir <checkout>': 'another checkout', '--remote <name>': 'default origin' } },
@@ -56,7 +64,7 @@ export const COMMANDS = {
     '--json': 'as JSON', '--home <folder>': 'another home folder', '--agy-home <folder>': 'another Antigravity home' }, inner: ['--quick'] },
   staging: { about: 'A copy of the workspace to try changes on', usage: '<setup|refresh|start|stop|status>', words: 1, options: {
     '--org <folder>': 'the org folder', '--core <checkout>': 'the checkout to serve', '--pack <checkout>': 'a pack checkout to use', '--artifact <pack[=folder]>': 'with setup: a pack installed without Git',
-    '--replace': 'take over from another checkout', '--port <n>': "the copy's port (default 38473)" } },
+    '--copy <folder>': 'with start, stop and status: another staging copy, served from any clone', '--replace': 'take over from another checkout', '--port <n>': "the copy's port (default 38473)" } },
   wt: { about: "The Worktrees pack's command; `dodd wt help` lists what it does", usage: '<command>', passes: true, options: {} },
   'task-get': { about: 'Print one task as JSON', usage: '<id>', words: 1, options: { '--if-updated <revision>': 'only when it is newer' } },
   'pack-grant': { about: 'What an installed pack may do', usage: 'list | task <pack> | revoke-task <pack> | tool <pack> <tool> | revoke-tool <pack> <tool>', words: 3, options: {

@@ -10,9 +10,12 @@ import "server-only";
 
 import { readdirSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
+import { cache } from "react";
 import { projectResolver, readActivity, readDecisions, type Decision, type Task } from "@dodd/tasks";
 import { buildCounts, COUNT_DAYS, type CountJob, type Counts, type CountsInput, type CountsUnread, type CountWaiting } from "@dodd/tasks/counts";
 import { readFeedback } from "@dodd/tasks/feedback";
+import { closedSince } from "@dodd/tasks/round-model";
+import { readRounds } from "@dodd/tasks/rounds";
 import { readProposals, readQueue } from "@dodd/lessons";
 import { effectiveJob, isJobEnabled, workspaceConfigError } from "@dodd/jobs";
 import { createProjectContextService, type ProjectContextService } from "@dodd/project-context";
@@ -21,7 +24,7 @@ import { contextHeads } from "@/lib/data/context-heads";
 import { inboundCachedDecisions } from "@/lib/data/inbound";
 import { keepUpdates, keptUpdates } from "@/lib/data/kept-updates";
 import { loadReviewQueue, missingSources } from "@/lib/data/review-queue";
-import { taskStore, workspaceTimeZone } from "@/lib/data/tasks";
+import { tasksOfPage, taskStore, workspaceTimeZone } from "@/lib/data/tasks";
 import { runningService } from "@/lib/jobs";
 import { isOpen, type ReviewInput } from "@/lib/review-index";
 import { waitingOf, type ReviewOwnerAction, type ReviewQueueItem } from "@/lib/review-queue";
@@ -39,6 +42,9 @@ export async function loadCounts(now = new Date()): Promise<Counts> {
   return buildCounts({ now, zone: workspaceTimeZone(), ...tasks, waiting: waiting.source, jobs: readJobs(now) });
 }
 
+/** The same for the parts of one page, which then show the same numbers. */
+export const countsOfPage = cache(() => loadCounts());
+
 /** The time before which nothing counted can have ended: the days shown, and two more. */
 const windowStart = (now: Date) => new Date(now.getTime() - (COUNT_DAYS + 2) * DAY_MS).toISOString();
 
@@ -55,7 +61,7 @@ function readTasks(): Pick<CountsInput, "tasks" | "projects" | "projectOf"> {
   try {
     tasksOpen();
     const store = taskStore(), settings = store.settings();
-    return { tasks: { items: store.list() }, projects: settings.projects.map((p) => p.key), projectOf: projectResolver(settings) };
+    return { tasks: { items: tasksOfPage() }, projects: settings.projects.map((p) => p.key), projectOf: projectResolver(settings) };
   } catch {
     return { tasks: { items: null, unread: [{ source: "tasks", reason: "The tasks can't be read." }] } };
   }
@@ -258,6 +264,13 @@ function closedWaiting(shared: ReviewInput, now: Date, unread: CountsUnread[]): 
       const task = q.asked_by.kind === "task" ? tasks.find((t) => t.id === ref || t.key === ref) : undefined;
       out.push({ kind: "question", project: projectKey(task?.project), opened: q.created, closed: logged && logged < last ? logged : last, decided: Boolean(q.answer) && !q.withdrawn });
     }
+    // A round is one item, and waited until its last question was answered or taken back. It stands in the same folder, so one that can't be read is named once.
+    for (const r of readRounds(STATE_ROOT).rounds) {
+      const closed = closedSince(r);
+      if (!closed) continue;
+      const task = r.asked_by.kind === "task" ? tasks.find((t) => t.id === r.asked_by.ref || t.key === r.asked_by.ref) : undefined;
+      out.push({ kind: "round", project: projectKey(r.project ?? task?.project), opened: r.created, closed, decided: r.questions.some((q) => q.answer) });
+    }
   });
   read("candidate", "Past lesson candidates can't be read.", () => {
     for (const c of readQueue(WORKSPACE_ROOT).items) {
@@ -269,14 +282,15 @@ function closedWaiting(shared: ReviewInput, now: Date, unread: CountsUnread[]): 
   read("proposal", "Past ideas can't be read.", () => {
     for (const p of readProposals(WORKSPACE_ROOT).items) {
       if (p.status === "pending" || !p.decided) continue;
+      const opened = p.admittedAt ?? p.created; // one that was held back waited only since it was offered
       let closed = p.decided;
       // "Done" after an issue or a task sets `decided` anew. A task was made when the idea left the queue; for an
       // issue no time is kept, so that one counts on no past day.
       if (p.outcome?.was) {
         const made = p.outcome.was === "task" ? tasks.find((t) => t.id === p.outcome!.prev || t.id === p.outcome!.ref)?.created : undefined;
-        closed = made && Date.parse(made) < Date.parse(p.decided) ? made : p.created;
+        closed = made && Date.parse(made) < Date.parse(p.decided) ? made : opened;
       }
-      out.push({ kind: "proposal", project: null, opened: p.created, closed, decided: true });
+      out.push({ kind: "proposal", project: null, opened, closed, decided: true });
     }
   });
   read("feedback", "Past feedback reports can't be read.", () => {

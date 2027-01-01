@@ -38,7 +38,8 @@ providers:
 - A **trigger** sends `{ project, trigger, input }` (`POST`, up to 16 KiB). Each call asks you first, in a dialog that shows where it goes and its `effect`. The answer's status is kept, its content isn't read.
 - `url` is `https:`; `http:` only to this computer, with `allowLoopback: true`. No password in the address; a redirect isn't followed.
 - `projects` says who may use it. Take a project out and it stops at once.
-- A header takes its value from the environment variable you name. It is never shown or logged.
+- A header takes its value from the environment variable you name. It is never shown or logged. Dodd gets the variable when it starts: after you added an entry with a new one, close Dodd and
+  start it again. Until then the reason is `restart-dodd-for-credential`.
 - `timeoutMs` 100 to 10000 (5000), `refreshSec` 30 or more (60). An entry with a mistake is left out as a whole.
 
 ## The app
@@ -65,7 +66,7 @@ An app works after two decisions of yours. They are apart, because approving cod
 | Action | What it does |
 | --- | --- |
 | `task.get`, `task.update`, `knowledge.propose` | [tasks-and-mcp.md](tasks-and-mcp.md#actions-a-project-view-can-be-granted) |
-| `project.data.save` | Writes `_local/app/<name>.json`, up to 256 KiB, after a check against the save's schema. `ifRevision` is the SHA-256 of the file last read, or `none`. Refused as `not-ignored` when Git would commit the file |
+| `project.data.save` | Writes `_local/app/<name>.json`, up to 256 KiB, after a check against the save's schema. `ifRevision` is the SHA-256 of the file last read, or `none`. Refused as `stale`, with nothing written, when the file isn't that one any more or another save is at work: read it and save again. Refused as `not-ignored` when Git would commit the file |
 | `project.feed.read` | `{ state, value?, fetchedAt?, reason? }`; `state` is `ok`, `pending` (not fetched yet) or `error` |
 | `project.trigger` | `{ name, input }`. Runs only after your **Send** in the page's dialog, for exactly this input and address |
 

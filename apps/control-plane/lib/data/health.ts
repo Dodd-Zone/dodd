@@ -290,6 +290,13 @@ function knowledgeChecks(titles: Map<string, string>, gap: (source: string, reas
   const name = (id: string) => titles.get(`vault/lessons/${id}/README.md`) ?? id;
   const kb = (bytes: number) => `${Math.round(bytes / 1024)} KB`;
   const memory = r.instructions.memoryIndex;
+  const rules = {
+    twice: ["Dodd's rules load twice", "CLAUDE.md brings them, too, beside .claude/rules/dodd-core.md. Take them, or the line that brings them, out of CLAUDE.md."],
+    stale: ["Dodd's rules are not the ones of this version", "The next update writes them again, unless a link or your own import stands in the way; doctor.mjs says which."],
+    newer: ["Dodd's rules are newer than this Dodd", "Update this Dodd. Until then the file stays as it is. If it is wrong, or you want this version's rules, delete .claude/rules/dodd-core.md; the next update writes it again."],
+    edited: ["Dodd's rules were edited in this workspace, or have a merge conflict", "No update replaces them. Move your changes to CLAUDE.md and delete .claude/rules/dodd-core.md; the next update writes it again."],
+    missing: ["Dodd's rules are missing", "The next update writes them, unless a link or your own import stands in the way; doctor.mjs says which."],
+  }[r.instructions.coreRules as string];
   // An instruction file that is there but can't be read is not "missing".
   const absent = r.instructions.missingImports.filter((file) => {
     const unreadable = cantRead(file, (at) => fs.readFileSync(at));
@@ -315,7 +322,8 @@ function knowledgeChecks(titles: Map<string, string>, gap: (source: string, reas
     "loaded-size": [
       // The workspace's own CLAUDE.md is listed too when it is absent; nothing imports it.
       ...absent.map((file) => item(`${path.basename(file)} is missing`, null, path.resolve(file) === path.resolve(WORKSPACE_ROOT, "CLAUDE.md") ? null : `Imported from the folder ${path.basename(path.dirname(file))}`)),
-      ...(r.instructions.importsUnapproved ? [item("Imports from outside the workspace are not approved", null, "Start Claude in the workspace and accept the question.")] : []),
+      ...(r.instructions.importsUnapproved ? [item("Imports from outside the workspace are not approved", null, "Start Claude in the workspace and accept the question. After a No it doesn't come again: turn on \"External CLAUDE.md includes\" in /config.")] : []),
+      ...(rules ? [item(rules[0], null, rules[1])] : []),
       ...(memory?.overLimit ? [item("MEMORY.md is larger than a session loads", null, `${memory.lines} lines, ${kb(memory.bytes)}`)] : []),
     ],
     logs: r.logs.invalidV2,

@@ -143,11 +143,12 @@ try {
   jsonFile(path.join(typo, 'config.yaml'), { name: 'typo', frequency: 'daily', time: '10:00', timezone: 'Europe/Londn', runner: 'node', model: 'none', exec: { command: 'node', args: ['job.mjs'], base: 'job' }, display: { name: 'Typo', label: 'T', color: '#111111' }, managedBy: 'jobs', outputs: ['x.json'] });
   fs.writeFileSync(path.join(typo, 'job.mjs'), '');
   fs.writeFileSync(path.join(fullFx.ws, 'mods', 'made-up', 'dodd.module.yaml'), 'name: made-up\n');
-  fs.writeFileSync(path.join(fullFx.ws, 'dodd.config.yaml'), 'moduleRoots: [mods]\n');
+  fs.writeFileSync(path.join(fullFx.ws, 'dodd.config.yaml'), 'moduleRoots: [mods]\nlessons:\n  notFailures: [HOLD, 42]\n');
   const full = await doctorReport(fullFx, [], { quick: false });
   const schedules = full.rows.filter((row) => row.check === 'job schedule');
   assert.deepEqual(schedules.map((row) => row.result), ['warn'], JSON.stringify(schedules));
   assert.match(schedules[0].detail, /^\[typo\] does not start by itself: unknown time zone 'Europe\/Londn'/);
+  assert.match(full.find('Config', 'lessons.notFailures')?.detail ?? '', /entry 2 is not a text/, 'a broken entry has a row of its own name');
   assert.equal(full.find('Config', 'job definitions')?.result, 'ok', JSON.stringify(full.find('Config', 'job definitions')));
   assert.match(full.find('Config', 'job definitions').detail, /job definition\(s\) valid/);
   assert.equal(node24?.result, 'ok');
@@ -263,6 +264,21 @@ try {
   assert.ok(defaultRep.find('Antigravity', 'plugin').detail.includes(installedFx.agyHome));
   assert.equal(fs.existsSync(path.join(installedFx.home, '.gemini')), false, 'default Antigravity home was untouched');
 
+  // A workspace that runs the council's job had the skills for developing Dodd in the dodd plugin: it is told where they are now.
+  {
+    const maintainer = async (name, job, plugins) => {
+      const fx = makeFixture(name);
+      setupPluginsBase(fx);
+      if (job) fs.writeFileSync(path.join(fx.ws, 'dodd.config.yaml'), 'jobs:\n  council-queue-reporter: { enabled: true }\n');
+      if (plugins) jsonFile(path.join(fx.ws, '.claude', 'settings.json'), { enabledPlugins: { 'dodd@dodd': true, ...plugins } });
+      return claude((await doctorReport(fx)).find, 'dodd-maintainer plugin');
+    };
+    const [told, has, normal] = await Promise.all([maintainer('maint-told', true), maintainer('maint-has', true, { 'dodd-maintainer@dodd': true }), maintainer('maint-normal', false)]);
+    assert.equal(told?.result, 'info');
+    assert.match(told.detail, /claude plugin install dodd-maintainer@dodd --scope project/);
+    assert.deepEqual([has, normal], [undefined, undefined], 'nothing to say to one that has it, or to a normal install');
+  }
+
   // The installed plugin is a cached copy: an older version, or changed hooks under the same version, is a
   // warning with the exact update command; a matching copy is ok; an unreadable version is skipped, never failed.
   {
@@ -283,12 +299,14 @@ try {
       }
       jsonFile(path.join(fx.claudeDir, 'plugins', 'installed_plugins.json'), { version: 2, plugins: { 'dodd@dodd': [{ scope: 'user', installPath: dir, ...(registered ? { version: registered } : {}) }] } });
     };
-    const fxs = { current: makeFixture('plugin-current'), stale: makeFixture('plugin-stale'), drift: makeFixture('plugin-drift'), unknown: makeFixture('plugin-unknown'), none: makeFixture('plugin-none'), crlf: makeFixture('plugin-crlf') };
+    const fxs = { current: makeFixture('plugin-current'), stale: makeFixture('plugin-stale'), drift: makeFixture('plugin-drift'), unknown: makeFixture('plugin-unknown'), none: makeFixture('plugin-none'), crlf: makeFixture('plugin-crlf'), tests: makeFixture('plugin-tests') };
     copyPlugin(fxs.current, 'dodd', { version: coreVersion });
     copyPlugin(fxs.stale, 'dodd', { version: '0.16.0', registered: '0.16.0' });
     copyPlugin(fxs.drift, 'dodd', { version: coreVersion, hooks: 'edited' });
     copyPlugin(fxs.unknown, 'dodd', {});
     copyPlugin(fxs.crlf, 'dodd', { version: coreVersion });
+    copyPlugin(fxs.tests, 'dodd', { version: coreVersion });
+    fs.writeFileSync(path.join(fxs.tests.claudeDir, 'plugins', 'cache', 'dodd', 'hooks', 'older.selftest.mjs'), '// only a self-test differs\n');
     for (const file of fs.readdirSync(path.join(fxs.crlf.claudeDir, 'plugins', 'cache', 'dodd', 'hooks')).filter((n) => n.endsWith('.json'))) {
       const p = path.join(fxs.crlf.claudeDir, 'plugins', 'cache', 'dodd', 'hooks', file);
       fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/\r?\n/g, '\r\n'));
@@ -306,7 +324,53 @@ try {
     assert.equal(version('unknown')?.result, 'skip', JSON.stringify(version('unknown')));
     assert.equal(version('none'), undefined, 'no installed copy: no version row (the installation row already says so)');
     assert.equal(version('crlf')?.result, 'ok', 'line endings alone are not drift');
+    assert.equal(version('tests')?.result, 'ok', 'a self-test alone is not drift: a release does not ask for a new version for it');
     for (const k of Object.keys(fxs)) assert.notEqual(reps[k].find('Claude Code', 'dodd plugin version')?.result, 'fail', k);
+  }
+
+  // Each installed copy gets its own update advice, also when a user and a project entry share one path. The project's
+  // command belongs in the project's folder: elsewhere it can update another project's entry and still say it worked.
+  {
+    const coreVersion = JSON.parse(fs.readFileSync(path.join(core, 'plugins', 'dodd', '.claude-plugin', 'plugin.json'), 'utf8')).version;
+    const advice = async (name, scopes, { source, version = '0.16.0', hooks = false } = {}) => {
+      const fx = makeFixture(`plugin-advice-${name}`);
+      setupPluginsBase(fx);
+      const plugins = path.join(fx.claudeDir, 'plugins');
+      const installPath = path.join(plugins, 'cache', 'dodd');
+      jsonFile(path.join(installPath, '.claude-plugin', 'plugin.json'), { name: 'dodd', version });
+      if (hooks) for (const name of ['hooks', 'run-hook.mjs']) fs.cpSync(path.join(core, 'plugins', 'dodd', name), path.join(installPath, name), { recursive: true });
+      if (source) jsonFile(path.join(plugins, 'known_marketplaces.json'), { dodd: { source } });
+      jsonFile(path.join(plugins, 'installed_plugins.json'), { version: 2, plugins: { 'dodd@dodd': scopes.map((scope) => ({ scope, installPath, version, ...(scope === 'user' ? {} : { projectPath: fx.ws }) })) } });
+      const rows = (await doctorReport(fx)).rows.filter((r) => r.check === 'dodd plugin version');
+      return { rows: rows.map((r) => r.detail), results: rows.map((r) => r.result), folder: `run from this project's folder (${fx.ws})`, command: (scope) => `claude plugin update dodd@dodd --scope ${scope} with CLAUDE_CONFIG_DIR set to ${fx.claudeDir}` };
+    };
+    const here = { source: 'directory', path: core };
+    const [both, user, project, local, inPlace, drifted, elsewhere, github, fine] = await Promise.all([
+      advice('both', ['user', 'project']), advice('user', ['user']), advice('project', ['project']), advice('local', ['local']),
+      advice('in-place', ['user', 'project'], { source: here }), advice('in-place-drift', ['user'], { source: here, version: coreVersion }),
+      advice('elsewhere', ['user'], { source: { source: 'directory', path: tmp } }), advice('github', ['user'], { source: { source: 'github', repo: 'o/r' } }),
+      advice('fine', ['user', 'project'], { version: coreVersion, hooks: true }),
+    ]);
+    assert.deepEqual([fine.rows, fine.results], [[`user and project scope: ${coreVersion}, hooks match this core`], ['ok']], 'one shared copy with nothing to do: one line');
+    assert.equal(both.rows.length, 2, 'one line per installed copy');
+    assert.ok(both.rows[0].startsWith('user scope: ') && both.rows[0].includes(both.command('user')) && !both.rows[0].includes(both.folder), both.rows[0]);
+    assert.ok(both.rows[1].startsWith('project scope: ') && both.rows[1].includes(`${both.command('project')}, ${both.folder}`), both.rows[1]);
+    assert.equal(user.rows.length, 1);
+    assert.ok(user.rows[0].endsWith(`${user.command('user')}, then restart the session`), 'one user copy: the short advice');
+    for (const [one, scope] of [[project, 'project'], [local, 'local']]) {
+      assert.equal(one.rows.length, 1);
+      assert.ok(one.rows[0].endsWith(`${one.command(scope)}, ${one.folder}, then restart the session`), one.rows[0]);
+    }
+    // A marketplace that is this core's own folder: Claude Code reads the plugin there, not in the recorded copy.
+    assert.equal(inPlace.rows.length, 2);
+    for (const row of [...inPlace.rows, ...drifted.rows]) {
+      assert.match(row, /reads the plugin from this core's folder.*new session or \/reload-plugins/);
+      assert.match(row, /"Read from".*claude plugin update dodd@dodd/, 'an older Claude Code still gets the command');
+      assert.doesNotMatch(row, /only with the plugin update/);
+    }
+    assert.ok(inPlace.rows[1].includes(inPlace.folder));
+    assert.deepEqual([...inPlace.results, ...drifted.results], ['info', 'info', 'info'], 'nothing is wrong, and a new session does not change the record');
+    for (const one of [elsewhere, github]) assert.match(one.rows[0], /only with the plugin update: claude plugin update/);
   }
 
   // A release artifact's Core rows: integrity against dodd-release.json instead of git. A fixture

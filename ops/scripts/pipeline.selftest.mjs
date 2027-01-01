@@ -35,17 +35,19 @@ const check = (name, cond, detail = '') => {
   console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${!cond && detail ? `  (${detail})` : ''}`);
 };
 const partArg = process.argv.includes('--part') ? process.argv[process.argv.indexOf('--part') + 1] : null;
+// For the check of the summary below: no part runs its checks, each only ends as this JSON says ({ "3": ["its last line", 7] }).
+const endsArg = process.argv.includes('--ends') ? process.argv[process.argv.indexOf('--ends') + 1] : null;
 if (!partArg) {
-  // Run the four independent sections concurrently in child processes.
+  // Run the five independent sections concurrently in child processes.
   const self = fileURLToPath(import.meta.url);
   const parts = ['1', '2', '3', '4', '5'];
   const runs = await Promise.all(parts.map((p) => new Promise((resolve) => {
-    const child = spawn(process.execPath, [self, '--part', p], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(process.execPath, [self, '--part', p, ...(endsArg ? ['--ends', endsArg] : [])], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let out = '';
     let err = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
-    child.on('close', (code) => resolve({ p, code: code ?? 1, out, err }));
+    child.on('close', (code, signal) => resolve({ p, code: code ?? 1, signal, out, err }));
   })));
   let totalPassed = 0;
   let totalFailed = 0;
@@ -57,14 +59,26 @@ if (!partArg) {
       totalPassed += Number(m[1]);
       totalFailed += Number(m[2]) - Number(m[1]);
       lines.pop();
-    } else if (r.code !== 0) {
+      // Its checks are all named, so an end that they don't explain is a failure of its own.
+      if (r.signal || r.code !== (m[1] === m[2] ? 0 : 1)) {
+        totalFailed += 1;
+        lines.push(`FAIL part ${r.p} printed its last line and then ended with ${r.signal ?? `exit code ${r.code}`}`);
+      }
+    } else {
+      // It died on the way: the checks after that point never ran.
       totalFailed += 1;
+      lines.push(`FAIL part ${r.p} ended without its last line (${r.signal ?? `exit code ${r.code}`})`);
     }
     if (lines.length) console.log(lines.join('\n'));
     if (r.err) process.stderr.write(r.err);
   }
   console.log(`${totalPassed}/${totalPassed + totalFailed} pipeline checks passed`);
   process.exit(totalFailed || runs.some((r) => r.code !== 0) ? 1 : 0);
+}
+if (endsArg) {
+  const [line, code] = JSON.parse(endsArg)[partArg] ?? ['1/1 pipeline checks passed', 0];
+  console.log(line);
+  process.exit(code);
 }
 const want = (p) => partArg === 'all' || partArg === p;
 
@@ -90,6 +104,19 @@ const release = (dir, version) => {
 
 try {
   if (want('1')) {
+  // ---------- the summary of this test names a part that ends badly ----------
+  {
+    const ends = (parts) => spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--ends', JSON.stringify(parts)], { encoding: 'utf8', windowsHide: true });
+    const good = ends({});
+    check('five parts that end well are a green run', good.status === 0 && good.stdout.trim() === '5/5 pipeline checks passed', good.stdout + good.stderr);
+    const late = ends({ 3: ['1/1 pipeline checks passed', 7] });
+    check('a part that prints its last line and still ends with an error code is named', late.status === 1 && /^FAIL part 3 printed its last line and then ended with exit code 7$/m.test(late.stdout) && /5\/6 pipeline checks passed/.test(late.stdout), late.stdout + late.stderr);
+    const red = ends({ 2: ['FAIL made up\n1/2 pipeline checks passed', 1] });
+    check('a part with a failed check is not counted twice', red.status === 1 && !/^FAIL part/m.test(red.stdout) && /5\/6 pipeline checks passed/.test(red.stdout), red.stdout + red.stderr);
+    const early = ends({ 4: ['OK   made up', 0] });
+    check('a part without its last line is named', early.status === 1 && /^FAIL part 4 ended without its last line \(exit code 0\)$/m.test(early.stdout), early.stdout + early.stderr);
+  }
+
   // ---------- gh accounts (DODD_GH_ACCOUNTS) and remote parsing ----------
   {
     resetGhTokens();
@@ -375,6 +402,12 @@ try {
     check('a pack behind a versions junction is named by its packages path, once', packs.length === 2 && packs[0] === prodPack && path.relative(vorg, packs[0]) === path.join('packages', 'p'), packs.join());
     check('its dev clone is dev/packages/<pack>, not dev/versions/<pack>@<version>', VL.devOf(packs[0]) === path.join(vorg, 'dev', 'packages', 'p'), VL.devOf(packs[0]));
     check('a pack that is a plain checkout keeps its own folder', samePath(packs[1], plain) && path.relative(vorg, packs[1]) === path.join('packages', 'q'), packs[1]);
+
+    // A workspace in Git with modules of its own: it is no pack, and a clone of it would stand where the staging copy goes.
+    fs.mkdirSync(path.join(vws, 'ops', 'modules'), { recursive: true });
+    git(vws, 'init', '-q');
+    const own = prodPacks(VL, ['ops/modules', '../packages/p/modules']);
+    check('a workspace with modules of its own is not taken for a pack', own.length === 1 && own[0] === prodPack, own.join());
 
     // The real script: status names the pack by its packages path in prod and in dev.
     const out = spawnSync(process.execPath, [path.join(CORE, 'ops', 'scripts', 'staging.mjs'), 'status', '--org', vorg], { encoding: 'utf8' });
@@ -1250,6 +1283,11 @@ try {
     const failed = JSON.parse(fs.readFileSync(cliFile, 'utf8'));
     check('a real CLI failure keeps history and cannot supersede a blocked updater', bad.status !== 0 && failed.state === 'failed' && /no release/.test(failed.error) && history().length === historyCount + 1 && !cliSupersedesUpdate(blocked, failed, installed));
     check('a later completed updater makes an older CLI failure historical too', updateSupersedesCliFailure({ state: 'updated', at: new Date(Date.now() + 5000).toISOString() }, failed) && !updateSupersedesCliFailure(blocked, failed));
+    // A made-up key in what upgrade.mjs says: hidden on the terminal, in the receipt and in its log.
+    const madeUp = ['gh', 'p_', 'aB3dE6gH9kLm4TqW'.repeat(3).slice(0, 36)].join('');
+    const secretive = invoke('--to', madeUp, '--yes');
+    const hiding = JSON.parse(fs.readFileSync(cliFile, 'utf8'));
+    check('upgrade.mjs hides a key in its error, its receipt and its log', secretive.status !== 0 && [secretive.stderr, hiding.error, fs.readFileSync(hiding.log, 'utf8')].every((t) => t.includes('<redacted>') && !t.includes(madeUp)), hiding.error?.replaceAll(madeUp, '<the key>'));
     const nested = recordCliUpgrade(state, { state: 'updated', startedAt: receipt.startedAt, at: new Date(Date.now() + 1000).toISOString(), parentAttempt: 'outer-attempt', before: installed, after: installed }, 'fixture nested upgrade');
     check('nested CLI success never hides its outer restart failure or in-progress attempt', !cliSupersedesUpdate({ state: 'failed', at: blocked.at }, nested, installed) && !cliSupersedesUpdate({ state: 'starting', at: blocked.at }, receipt, installed));
 
@@ -1292,10 +1330,10 @@ try {
       spawnSync(process.execPath, [copiedUpdater, '--ws', receiptWs, '--core', receiptCore, '--port', '1'], { encoding: 'utf8' });
       const named = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
       check('a failed upgrade reports its "Upgrade problem:" line, not the Node warning after it', /^doctor exited 1 \(failed: some check\)/.test(named.error) && !/DeprecationWarning/.test(named.error), named.error);
-      failingUpgrade(["console.log('Migrating the workspace x:');", "console.log('step one broke');", "console.log('step two broke');"]);
+      failingUpgrade(["console.log('Migrating the workspace x:');", "console.log('step one broke');", "console.log('step two broke');", "console.error('[dodd] not handed to git, which failed, because nothing names them: STRAY_API_TOKEN');"]);
       spawnSync(process.execPath, [copiedUpdater, '--ws', receiptWs, '--core', receiptCore, '--port', '1'], { encoding: 'utf8' });
       const plain = JSON.parse(fs.readFileSync(statusFile, 'utf8'));
-      check('without that line, the error is the last two lines that are not Node warnings', /^step one broke step two broke/.test(plain.error) && !/DeprecationWarning/.test(plain.error), plain.error);
+      check('without that line, the error is the last two lines that are neither Node warnings nor notes about kept back names', /^step one broke step two broke/.test(plain.error) && !/DeprecationWarning|STRAY_API_TOKEN/.test(plain.error), plain.error);
 
       // A commit phase that died leaves its journal unfinished: Update now recovers it with the dashboard
       // stopped, and starts nothing when recovery does not finish (contract 4.6).
@@ -1323,6 +1361,48 @@ try {
       check('when recovery does not finish, nothing starts and the status names the recover command',
         stuck.state === 'failed' && /was not started\. Run: node ".*upgrade\.mjs" --recover --ws ".*" --yes/.test(stuck.error) && !attemptHistory(stuck.attempt).includes('starting'), JSON.stringify(stuck));
       fs.rmSync(path.dirname(path.dirname(journalFile)), { recursive: true, force: true });
+    }
+    // The reason that "dodd update" gives for a failed commit, on every system: a stand-in stops nothing, and a missing start file ends the restart.
+    {
+      const stopper = path.join(receiptCore, 'apps', 'control-plane', 'stop-running.mjs');
+      fs.mkdirSync(path.dirname(stopper), { recursive: true });
+      fs.writeFileSync(stopper, '');
+      const updater = path.join(TMP, 'updater-reasons.mjs');
+      fs.copyFileSync(path.join(CORE, 'ops', 'scripts', 'update.mjs'), updater);
+      const reasonFor = (...said) => {
+        fs.writeFileSync(path.join(scripts, 'upgrade.mjs'), [
+          'const args = process.argv.slice(2);',
+          "if (args.includes('--check')) { console.log(JSON.stringify({ core: { current: '1.0.0', target: '2.0.0' }, packs: [], upToDate: false })); process.exit(0); }",
+          "if (args.includes('prepare')) { console.log(JSON.stringify({ txn: 'fixture-txn' })); process.exit(0); }",
+          "if (!args.includes('commit')) process.exit(0);",
+          ...said.map((line) => `console.error(${JSON.stringify(line)});`),
+          'process.exit(1);',
+        ].join('\n'));
+        spawnSync(process.execPath, [updater, '--ws', receiptWs, '--core', receiptCore, '--port', '1'], { encoding: 'utf8' });
+        return String(JSON.parse(fs.readFileSync(statusFile, 'utf8')).error);
+      };
+      const kept = '[dodd] not handed to git, which failed, because nothing names them: STRAY_API_TOKEN';
+      const handed = '[dodd] handed to git although nothing was found that names them, because x: STRAY_API_TOKEN';
+      let reason = reasonFor('step one broke', 'step two broke', kept, handed);
+      check('the reason of a failed commit skips the notes about names', reason.startsWith('step one broke step two broke') && !reason.includes('STRAY_API_TOKEN'), reason);
+      reason = reasonFor('step one broke', '[dodd] the disk is full', kept);
+      check('another line that begins with "[dodd] " stays in the reason', reason.startsWith('step one broke [dodd] the disk is full') && !reason.includes('STRAY_API_TOKEN'), reason);
+      const madeUp = ['gh', 'p_', 'aB3dE6gH9kLm4TqW'.repeat(3).slice(0, 36)].join('');
+      const commit = '9f8e7d6c5b'.repeat(4);
+      const updates = path.join(state, 'updates');
+      reason = reasonFor(`the core is at ${commit}`, `fatal: no access to https://user:${madeUp}@example.test/r.git`);
+      const log = fs.readFileSync(JSON.parse(fs.readFileSync(statusFile, 'utf8')).log, 'utf8');
+      check('a key that an upgrade printed is hidden in the updater\'s status and log, a commit is not',
+        [reason, log].every((t) => t.includes(`the core is at ${commit}`) && t.includes('https://<redacted>@example.test/r.git')) && ![reason, log].join('').includes(madeUp)
+        && !fs.readdirSync(path.join(updates, 'history')).some((n) => fs.readFileSync(path.join(updates, 'history', n), 'utf8').includes(madeUp)), reason.replaceAll(madeUp, '<the key>'));
+      const masker = path.join(receiptCore, 'packages', 'core-lib', 'src', 'mask-secrets.mjs');
+      fs.renameSync(masker, `${masker}.away`);
+      reason = reasonFor('step one broke');
+      check('a core without the masker is still updated', reason.startsWith('step one broke'), reason);
+      fs.renameSync(`${masker}.away`, masker);
+      reason = reasonFor(kept);
+      check('a failed commit that printed only such notes still has a reason', reason.startsWith('upgrade.mjs --phase commit exited 1'), reason);
+      fs.rmSync(stopper);
     }
     writeReceiptAtomic(cliFile, { schema: 1, source: 'cli', state: 'updated', after: [null] });
     check('malformed receipt data is ignored by the dashboard reader', readCliUpgrade(state) === null);
@@ -1462,7 +1542,7 @@ try {
       ranged.blockers.length === 1 && rangeBlocker.test(ranged.blockers[0]), JSON.stringify(ranged.blockers));
     const rangedText = preview();
     check('versions --check shows the same pack range blocker in text', rangedText.status === 0 && /Upgrade blockers:\n- Pack range preflight: pack 'wt' 0\.2\.0/.test(rangedText.stdout), rangedText.stdout.slice(-600));
-    const dashboard = net.createServer(socket => socket.end());
+    const dashboard = net.createServer(socket => socket.on('error', () => {}).end());
     await new Promise(resolve => dashboard.listen(Number(port), '127.0.0.1', resolve));
     try {
       const refused = update('--stop-mcp');
@@ -1472,7 +1552,8 @@ try {
         refused.status === 1 && last.state === 'failed' && /Pack range preflight: pack 'wt'/.test(last.error) && alive &&
         samePath(repos['dodd-core'].link, core1) && samePath(repos.p.link, pack1), `${refused.status} ${last?.error}`);
     } finally {
-      await new Promise(resolve => dashboard.close(resolve));
+      // Not awaited: it stops listening at once, but on Windows its answer can stay out after the connection above was destroyed.
+      dashboard.close();
     }
     put(uws, '.dodd/machine.yaml', 'version: 1\npackOverrides:\n  wt: { enabled: false }\n');
     check('a pack the owner turned off does not block', plan().blockers.length === 0, JSON.stringify(plan().blockers));
@@ -1655,11 +1736,17 @@ try {
     check('C1: --allow-stopped <id> continues the plan with that pack stopped and named as a consent',
       cp.blockers?.length === 0 && cp.consents?.stopped?.join() === 'wt' && cp.packs?.some((r) => r.id === 'wt' && r.choice === 'stopped') && typeof cp.planId === 'string', consented.stdout);
     const extra = up('--check', '--json', '--allow-stopped', 'wt', '--allow-stopped', 'nope');
-    check('an --allow-stopped the plan does not need is a warning, and the consents change the plan id',
-      JSON.parse(extra.stdout).warnings?.some((w) => /--allow-stopped nope: not needed/.test(w)) && JSON.parse(extra.stdout).planId === cp.planId, extra.stdout);
+    check('an --allow-stopped for a pack that is not there is a warning that says so, and the consents change the plan id',
+      JSON.parse(extra.stdout).warnings?.some((w) => w === "--allow-stopped nope: no pack 'nope' is installed here") && JSON.parse(extra.stdout).planId === cp.planId, extra.stdout);
+    const typo = JSON.parse(up('--check', '--json', '--allow-stopped', 'wtt').stdout);
+    check('a misspelt --allow-stopped beside the pack that blocks says that there is no such pack',
+      typo.blockers.length === 1 && typo.warnings.some((w) => w === "--allow-stopped wtt: no pack 'wtt' is installed here"), JSON.stringify(typo));
     wtRange('>=1.0.0 <2.0.0');
     const ok = up('--check', '--json');
     check('single-checkout: a compatible pack passes', ok.status === 0 && JSON.parse(ok.stdout).blockers.length === 0, ok.stdout);
+    const spare = up('--check', '--json', '--allow-stopped', 'wt');
+    check('an --allow-stopped for a pack outside a git checkout that fits is only not needed',
+      JSON.parse(spare.stdout).warnings?.some((w) => /^--allow-stopped wt: not needed/.test(w)), spare.stdout);
     fs.rmSync(path.join(wt, 'dodd.pack.yaml'));
     const legacy = up('--check', '--json');
     const plan = legacy.status === 0 ? JSON.parse(legacy.stdout) : {};
@@ -1728,6 +1815,9 @@ try {
       const held = await selectPackReleases(rWs, [{ name: 'mp', dir: mp, current: '1.0.0', tags: ['1.0.0', '1.4.0'] }, { name: 'dp', dir: dp, current: '1.0.0', tags: ['1.0.0'] }], { target: '1.1.0', allowStopped: ['dp'] });
       check('a required dependency the plan stops is a dependency-version problem for its dependent',
         held.rows.find((r) => r.id === 'dp')?.choice === 'stopped' && held.problems.some((p) => p.code === 'dependency-version' && p.pack === 'mp' && /stays held in this update \(--allow-stopped dp\)/.test(p.message)), JSON.stringify(held));
+      const packOnly = await selectPackReleases(rWs, [{ name: 'mp', dir: mp, current: '1.0.0', tags: ['1.0.0', '1.4.0'] }, { name: 'dp', dir: dp, current: '1.0.0', tags: ['1.0.0'] }], { target: '1.1.0', coreMoves: false, allowStopped: ['dp'] });
+      check('in a pack-only update the named pack is held already, so its dependent is no problem',
+        packOnly.rows.find((r) => r.id === 'dp')?.choice === 'stopped' && !packOnly.problems.length, JSON.stringify(packOnly));
     }
     put(rWs, '.dodd/machine.yaml', 'version: 1\npackOverrides:\n  mp: { enabled: false }\n');
     check('a damaged planned pack the owner turned off does not block', blockersNow().blockers?.length === 0, JSON.stringify(blockersNow()));

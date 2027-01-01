@@ -10,6 +10,7 @@ import { ROOT, WORKSPACE_ROOT } from "@/lib/config";
 import { sameOriginBrowserRequest } from "@/lib/dashboard-request";
 import { recheckContributions } from "@/lib/data/contributions";
 import { getJobsService } from "@/lib/jobs";
+import { maskSecrets } from "@/lib/mask-secrets.mjs";
 import { PackSwitchError, applySwitchEffects, packStates, setPackEnabled } from "@/lib/pack-state";
 import { settlePassedFires } from "@dodd/jobs";
 
@@ -40,6 +41,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ ...result, ...effects }, { headers });
   } catch (err) {
     if (err instanceof PackSwitchError) return NextResponse.json({ error: err.message, code: err.code }, { status: STATUS[err.code], headers });
-    return NextResponse.json({ error: (err as Error).message }, { status: 500, headers });
+    return NextResponse.json({ error: maskSecrets((err as Error).message) }, { status: 500, headers });
   }
 }

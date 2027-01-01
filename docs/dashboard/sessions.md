@@ -3,7 +3,7 @@
 What your agents and you did, on this computer, newest first: sessions of Claude Code, Codex and T3 Code, and runs of jobs. Antigravity's are not listed.
 
 - **You see your own first.** What an agent or a job started is under **Started by**.
-- **Search** reads what was said, also by subagents. Its index is made in `.dodd/cache/sessions-index/` at the first search; until it is whole, a line says how far it is.
+- **Search** reads what was said, also by subagents, and the name each session has in the list: after a rename the new one, not the ones before. Every word has to be in the name, or in one message. The index of what was said is made in `.dodd/cache/sessions-index/` at the first search; until it is whole, a line says how far it is. Names need no index.
 - **An open session** has the transcript, and beside it model, time worked (pauses over 30 minutes left out), tokens, task, mission and session log. Values that look secret are masked, there and in the search. The middle of a very long session is left out, and the page says how
   much.
 - **Working now** means that something was written in the last 10 minutes. The list reads again every minute.

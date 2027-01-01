@@ -23,7 +23,7 @@ for (const name of ["DODD_ACTOR", "DODD_WORKSPACE"]) delete process.env[name];
 Object.assign(process.env, { DODD_HOME: ws, DODD_SCHEDULER: "0" }, writeSessions(ws, homes));
 process.on("exit", () => {
   try {
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   } catch (err) {
     if (process.platform !== "win32") throw err; // Windows keeps a watched folder until the process has ended
   }
@@ -222,7 +222,7 @@ test("the open session", async (t) => {
     fs.rmSync(file);
     assert.deepEqual([names(task), task.task, names(own)], [["Tasks"], null, []]);
     // The folder of the tasks, and the history of the job runs: what was said has nothing to do with either.
-    // On Linux, Node's watcher of a whole tree throws by itself when a file takes the place of a folder in it, so it is closed before each change.
+    // Closed before each change, so that nothing kept is shown before the watchers have told of it.
     closeContentWatchers();
     fs.renameSync(at("tasks"), at("tasks-away"));
     fs.writeFileSync(at("tasks"), "");

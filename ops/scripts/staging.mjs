@@ -8,7 +8,9 @@
 //                                        that is installed without git (from its prod folder, or <folder>)
 //   node ops/scripts/staging.mjs refresh [--ws <prod workspace>]  copy the prod workspace into <org>/dev/<ws> (staging)
 //   node ops/scripts/staging.mjs start   [--core <checkout>] [--pack <checkout>]... [--replace] [--port 38473]
-//                                        the staging dashboard: a dev core checkout on the staging copy
+//                                        the staging dashboard: a dev core checkout on the staging copy;
+//                                        --copy <folder> serves that staging copy, from any clone that is not the installed core
+//                                        (stop and status take the same --copy)
 //   node ops/scripts/staging.mjs stop    [--port 38473]           stop the staging dashboard its serving record names (dodd stop)
 //   node ops/scripts/staging.mjs status                           what is where: branches, the copy's age, what serves the port
 //   every command also takes --org <org folder> (found from the dev clone otherwise)
@@ -32,9 +34,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { childEnv, execFileSync, installedNeeds, settingsNotes, spawn, spawnSync, withWithheld } from '../../packages/core-lib/src/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { askBackgroundStop, endRunner, liveBackground, runnerGone, stopConfirmed, unsureClaim } from './lib/background.mjs';
+import { readStatus } from './lib/git-status.mjs';
 import { yamlLib } from './lib/migrations.mjs';
 import { runPnpm } from './lib/pnpm.mjs';
 import { KEEP_FILE, MARKER, PROD_PORT, SERVING_FILE, artifactInstructions, artifactPacks, configFiles, copyWorkspace, identifyListener, isStagingWorkspace, layoutOf, listenerProcesses, missingProviderEntries, missingStagingModuleRoots, moduleRootInside, moduleRootsFor, packCheckout, parseArgs, pidAlive, prodPacks as packsOf, prodPathsLeft, prodToDev, provisionArtifact, readServing, refreshBlocker, resolveOrg, samePath, servingCore, servingDecision, sqliteBackup, stagingConfig, stagingLaunchers, stagingModuleRoots, stagingOwnFiles, swapIn, tryGit } from './lib/staging.mjs';
@@ -46,11 +49,14 @@ const fail = (msg, code = 1) => {
 };
 const args = parseArgs(process.argv.slice(2));
 const cmd = args.cmd;
-if (args.errors.length) fail(`${args.errors.join('; ')}\nusage: staging.mjs <setup|refresh|start|stop|status> [--ws <prod workspace>] [--org <org>] [--core <checkout>] [--pack <checkout>]... [--artifact <pack>[=<folder>]]... [--replace] [--port 38473] (see the header)`, 2);
+if (args.errors.length) fail(`${args.errors.join('; ')}\nusage: staging.mjs <setup|refresh|start|stop|status> [--ws <prod workspace>] [--org <org>] [--core <checkout>] [--pack <checkout>]... [--artifact <pack>[=<folder>]]... [--copy <staging copy>] [--replace] [--port 38473] (see the header)`, 2);
 
 const where = resolveOrg(CORE, { org: args.org });
 if (where.error) fail(where.error);
-const L = layoutOf(where.base, args.ws, { org: where.org });
+if (args.copy && !['start', 'stop', 'status'].includes(cmd)) fail('--copy goes with start, stop and status', 2);
+const L = layoutOf(where.base, args.ws, { org: where.org, staging: args.copy });
+// stop leaves a note for the background start of the workspace it is given: never for an installed one.
+if (args.copy && cmd === 'stop' && !fs.existsSync(path.join(L.stagingWs, MARKER))) fail(`--copy ${L.stagingWs} is not a staging copy`, 2);
 const port = args.port;
 /** A yaml library from whichever core has its dependencies installed. */
 const yaml = () => {
@@ -340,7 +346,7 @@ const commands = {
     if (cfg?.launch !== undefined) {
       fail('staging refuses a production launch strategy; refresh the staging copy');
     }
-    const pick = servingCore(L, CORE, args.core);
+    const pick = servingCore(L, CORE, args.core, { anyClone: !!args.copy });
     if (pick.error) fail(pick.error);
     const core = pick.core;
     const packs = args.packs.map((p) => packCheckout(L, p));
@@ -402,7 +408,10 @@ const commands = {
     console.log(`Staging dashboard: ${core} (${branch}) on ${L.stagingWs}`);
     for (const p of packs) console.log(`  pack: ${p.top} (${branchOf(p.top)})`);
     console.log(`  http://localhost:${port}   (no scheduler; Ctrl-C stops it)`);
-    const child = spawn(process.execPath, [next, 'dev', '-H', '127.0.0.1', '-p', String(port)], { cwd: app, env, stdio: 'inherit' });
+    // As in start-dashboard.mjs: this window and the logs of its jobs say by name what was kept back.
+    const made = childEnv({ env, program: 'dodd', needs: installedNeeds(L.stagingWs, core), inherited: process.env });
+    for (const line of settingsNotes('the staging dashboard', made, 'nothing installed names them')) console.log(`[dodd] ${line}`);
+    const child = spawn(process.execPath, [next, 'dev', '-H', '127.0.0.1', '-p', String(port)], { cwd: app, env: withWithheld(made.env, made.removed), stdio: 'inherit' });
     const servingFile = path.join(L.stagingWs, SERVING_FILE);
     fs.mkdirSync(path.dirname(servingFile), { recursive: true });
     fs.writeFileSync(servingFile, JSON.stringify({ pid: process.pid, childPid: child.pid, core, workspace: L.stagingWs, branch, packs: packs.map((p) => p.top), port, startedAt: new Date().toISOString() }, null, 2) + '\n');
@@ -438,9 +447,9 @@ const commands = {
     const row = (label, dir) => {
       if (!fs.existsSync(path.join(dir, '.git'))) return console.log(`  ${label}: not cloned (${dir})`);
       const branch = branchOf(dir);
-      const dirty = (tryGit(dir, 'status', '--porcelain') || '').split('\n').filter(Boolean).length;
+      const { dirty, unread } = readStatus(dir);
       const tag = tryGit(dir, 'describe', '--tags', '--exact-match');
-      console.log(`  ${label}: ${branch}${tag ? ` (release ${tag})` : ''}${dirty ? `, ${dirty} uncommitted` : ''}`);
+      console.log(`  ${label}: ${branch}${tag ? ` (release ${tag})` : ''}${unread ? `, uncommitted changes not known: git status failed (${unread})` : dirty.length ? `, ${dirty.length} uncommitted` : ''}`);
     };
     console.log(`Prod (${L.org}):`);
     row('core', L.prodCore);

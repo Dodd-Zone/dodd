@@ -14,7 +14,9 @@ import { trimTrailingSlashes } from "@dodd/core-lib/trim-text";
 import { readPresence } from "@dodd/core-lib/presence";
 import { harnessFits, resumeCommandFor } from "@dodd/tasks/session-agents";
 import { TaskGetInput, taskActionContext, taskGetAction } from "@dodd/tasks/actions";
+import { readRounds } from "@dodd/tasks/rounds";
 import { defaultScan, type ScanResult } from "./leak-scan.ts";
+import { addProject } from "@dodd/project-context";
 import { registerProjectContextTools } from "./project-context.ts";
 import { registerContentTools } from "./content-tools.ts";
 import { registerPresenceTools } from "./presence-tools.ts";
@@ -37,7 +39,11 @@ import {
   TaskFieldsSchema,
   TaskNotFoundError,
   TaskPatchSchema,
+  TaskSettingsCommentsError,
+  TaskSettingsConflictError,
+  TaskSettingsInvalidError,
   TaskValidationError,
+  isLockFault,
   archiveNote,
   captureNote,
   compareTasks,
@@ -69,6 +75,7 @@ import {
   deliverTaskAnswersFor,
   DecisionNotFoundError,
   readActivity,
+  briefRounds,
   buildBrief,
   presenceNextActions,
   sessionLogHarnesses,
@@ -260,6 +267,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
   const scan = opts.scan ?? defaultScan(codeRoot);
   registerPresenceTools(server, ws.stateDir, {
     scan,
+    tasks: () => openTaskStore({ contentDir: ws.contentDir, stateDir: ws.stateDir }),
     now: opts.now ? () => opts.now!().getTime() : undefined,
     defaultHarness,
     allowEnvSessionId,
@@ -582,6 +590,37 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
   );
 
   server.registerTool(
+    "project_add",
+    {
+      title: "Add a project to Dodd",
+      description:
+        "Add a project when the user asked for it, like Add project on the dashboard. It is saved when this returns, and project_context finds it by its folder. Refused, with nothing saved: a key or name that is taken, a folder that isn't there, that meets or is a worktree of another project's, or that is a whole drive or holds the home folder or Dodd's workspace. No tool changes or removes a project.",
+      inputSchema: z.strictObject({
+        key: z.string().describe("2 to 10 capital letters or digits, a letter first, e.g. CSA. Its tasks are numbered CSA-1, CSA-2. It can't change later."),
+        name: z.string(),
+        folder: z.string().optional().describe("The whole path of its folder on this computer."),
+        description: z.string().optional().describe("What belongs in it, at most 500 characters."),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    (a) =>
+      guard(() => {
+        try {
+          const { dir: _dir, ...project } = runAct(() => addProject(store(), workspaceRoot, { key: a.key, name: a.name, description: a.description, dir: a.folder }, { strictFolder: true }));
+          return ok({ ...project, ...(a.folder?.trim() ? {} : { note: "Without a folder, project_context finds it by key or name only." }) });
+        } catch (e) {
+          if (e instanceof TaskSettingsInvalidError) return fail("the project was not added", { issues: e.issues.map(({ field, message }) => ({ field: field === "dir" ? "folder" : field, message })) });
+          if (e instanceof TaskSettingsConflictError) return fail("the task settings changed at the same moment and nothing was saved here; make the same call again");
+          if (e instanceof TaskSettingsCommentsError) return fail("the project was not added: the comments in content/tasks/settings.yaml would be lost. Ask the user to add it on the dashboard (Projects, Add project), which asks about them first");
+          // The system's own words name a path of this computer.
+          const code = (e as NodeJS.ErrnoException).code;
+          if (code) return fail(`the project was not added: ${isLockFault(e) ? "Dodd's folder .dodd" : "content/tasks/settings.yaml"} can't be written (${code})`);
+          throw e;
+        }
+      }),
+  );
+
+  server.registerTool(
     "decision_ask",
     {
       title: "Ask the user a question in Dodd",
@@ -651,7 +690,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     {
       title: "Dodd snapshot brief",
       description:
-        "Where things stand, in about 600 tokens: today's tasks (overdue, due, in progress, ready for an agent), questions waiting, Needs you, job health, untracked sessions, active missions and the next actions sessions left behind. Read it first in a session about the user's work instead of scanning the workspace. Delivers any saved task answer that has not reached its task yet.",
+        "Where things stand, in about 600 tokens: today's tasks (overdue, due, in progress, ready for an agent), questions and rounds of questions waiting, Needs you, job health, untracked sessions, active missions and the next actions sessions left behind. Read it first in a session about the user's work instead of scanning the workspace. Delivers any saved task answer that has not reached its task yet.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
@@ -675,7 +714,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
       } catch {
         /* not running: build what the files can tell */
       }
-      const unread: ("tasks" | "decisions" | "missions")[] = [];
+      const unread: ("tasks" | "decisions" | "rounds" | "missions")[] = [];
       const read = <T>(source: typeof unread[number], load: () => T[]): T[] => {
         try {
           return load();
@@ -700,6 +739,11 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
           if (found.unread.length) unread.push("decisions");
           return found.decisions;
         }),
+        rounds: read("rounds", () => {
+          const found = readRounds(ws.stateDir);
+          if (found.unread.length) unread.push("rounds");
+          return briefRounds(found.rounds);
+        }),
         missions: read("missions", () => activeMissions(ws.contentDir)),
         jobs: null,
         paused: null,
@@ -722,7 +766,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     {
       title: "What happened in Dodd",
       description:
-        "Recent changes, newest first: tasks created, moved or edited, notes captured and triaged, questions asked and answered, sessions dismissed, schedules changed, jobs paused, mission status. Scheduled job runs are not included here (Activity > Feed on the dashboard shows them).",
+        "Recent changes, newest first: tasks created, moved or edited, notes captured and triaged, questions asked and answered, rounds of questions asked, answered and withdrawn (area decision), sessions dismissed, schedules changed, jobs paused, mission status. Scheduled job runs are not included here (Activity > Feed on the dashboard shows them).",
       inputSchema: {
         days: z.number().int().min(1).max(90).optional().describe("How far back, default 7."),
         area: z.enum(["task", "inbox", "decision", "session", "job", "mission"]).optional(),
@@ -733,7 +777,7 @@ export function createDoddServer(ws: Workspace, opts: ServerOptions = {}): McpSe
     (a) =>
       guard(() => {
         const since = new Date(Date.now() - (a.days ?? 7) * 86_400_000).toISOString();
-        const kinds = a.area ? (a.area === "job" ? ["job.", "jobs."] : [`${a.area}.`]) : undefined;
+        const kinds = a.area ? (a.area === "job" ? ["job.", "jobs."] : a.area === "decision" ? ["decision.", "round."] : [`${a.area}.`]) : undefined;
         const events = readActivity(ws.stateDir, { since, kinds, limit: a.limit ?? 50 });
         return ok({ total: events.length, events });
       }),

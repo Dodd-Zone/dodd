@@ -80,7 +80,7 @@ test("the big workspace", { timeout: 180_000 }, async (t) => {
       roadmaps: loadRoadmaps().length, notes: readInbox().notes.length, lessons: getLessonsState().lessons.length,
     }, COUNTS);
     assert.ok(items.length > 400, `${items.length} documents in the Library`);
-    assert.ok(jobsWithState().length >= 18, "the jobs of two packs and of the core");
+    assert.ok(jobsWithState().length >= 16, "the jobs of two packs and those of the core that every install lists");
   });
 
   await t.test("uneven on purpose", () => {

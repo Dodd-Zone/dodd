@@ -10,6 +10,7 @@ import "server-only";
 
 import {
   openJobsService,
+  listedJobs,
   listJobsWithState,
   jobDetail,
   triggerJob,
@@ -52,9 +53,9 @@ export function runningService(): JobsService {
   return { ...svc, jobs: runningJobs(svc) };
 }
 
-/** All jobs that run, or the one with this name, with their current run-state, via the cached service. */
+/** All jobs that run and are listed here, or the one with this name, with their current run-state, via the cached service. */
 export function jobsWithState(only?: string): JobWithState[] {
-  const svc = runningService();
+  const svc = listedJobs(runningService());
   return listJobsWithState(only === undefined ? svc : { ...svc, jobs: svc.jobs.filter((j) => j.name === only) });
 }
 

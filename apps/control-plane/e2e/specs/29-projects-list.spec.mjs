@@ -256,6 +256,100 @@ flow("projects.add-early", desktop, async ({ page, go }) => {
   assert.equal(await dialog(page).count(), 0, "a press on a page that was left opens nothing later");
 });
 
+// A whole path takes the place of the folder that the list puts into the field, and one that isn't there is asked about.
+flow("projects.add-folder", desktop, async ({ page, go }) => {
+  const settings = path.join(ws, "content", "tasks", "settings.yaml");
+  const far = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "dodd-far-"))); // not listed: no repository, and not near the workspace
+  const away = path.join(far, "app");
+  fs.mkdirSync(away);
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(dashboard.base).origin });
+  const folder = dialog(page).getByRole("combobox", { name: /^Folder/ });
+  const paste = async (text) => {
+    await page.evaluate((t) => navigator.clipboard.writeText(t), text);
+    await page.keyboard.press("ControlOrMeta+V");
+  };
+  const prefilled = () => eventually(async () => assert.match(await folder.inputValue(), /[\\/]$/));
+  // A click right after the dialog came is taken for the second half of a double click.
+  const enter = () => eventually(async () => {
+    await folder.click();
+    assert.equal(await folder.evaluate((e) => e === document.activeElement), true);
+  });
+  const again = async () => {
+    if (await folder.getAttribute("aria-expanded") === "true") await page.keyboard.press("Escape");
+    await field(page, "Description").fill("Something to discard");
+    await press(page, "Cancel");
+    await press(page, "Discard");
+    await dialog(page).waitFor({ state: "detached" });
+    await openDialog(page);
+    await eventually(async () => assert.equal(await field(page, "Name").evaluate((e) => e === document.activeElement), true));
+  };
+  try {
+    await go(url());
+    await openDialog(page);
+    // Click, wait for the list, paste.
+    await enter();
+    await prefilled();
+    await paste(away);
+    assert.equal(await folder.inputValue(), away);
+    await dialog(page).getByText("Only folders near the workspace are listed here. For another one, type or paste its full path.").waitFor();
+    await page.keyboard.press("Enter");
+    assert.equal(await folder.inputValue(), away);
+    // Click and paste before the list has answered.
+    await again();
+    let answer;
+    const gate = new Promise((done) => { answer = done; });
+    await page.route("**/api/fs", async (route) => { await gate; await route.continue().catch(() => {}); });
+    await enter();
+    await paste(away);
+    answer();
+    await dialog(page).getByText("Only folders near the workspace").waitFor();
+    assert.equal(await folder.inputValue(), away);
+    await page.unroute("**/api/fs");
+    // Tab, paste, Tab.
+    await again();
+    await field(page, "Description").focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await folder.evaluate((e) => e === document.activeElement), true);
+    await paste(away);
+    await page.keyboard.press("Tab");
+    assert.equal(await folder.inputValue(), away);
+    // By hand.
+    await again();
+    await enter();
+    await prefilled();
+    await page.keyboard.type(`${away}-gone`);
+    assert.equal(await folder.inputValue(), `${away}-gone`);
+    await page.keyboard.press("Tab");
+    assert.equal(await folder.inputValue(), `${away}-gone`);
+    // A name goes on from the folder that stands there.
+    await again();
+    await enter();
+    await prefilled();
+    const start = await folder.inputValue();
+    await page.keyboard.type("content");
+    assert.equal(await folder.inputValue(), `${start}content`);
+
+    // It isn't there: it asks. No goes back to the field, yes adds it.
+    await folder.fill(`${away}-gone`);
+    await page.keyboard.press("Enter");
+    await field(page, "Name").fill("Far app");
+    await press(page, "Add project");
+    await dialog(page).getByText("This folder is not there. Add anyway?").waitFor();
+    assert.equal(fs.existsSync(settings), false);
+    await press(page, "Cancel");
+    await eventually(async () => assert.equal(await folder.evaluate((e) => e === document.activeElement), true, "the folder has the focus"));
+    await press(page, "Add project");
+    await dialog(page).getByRole("button", { name: "Add anyway" }).waitFor();
+    if (process.env.DODD_E2E_PICTURE) await page.screenshot({ path: path.join(process.env.DODD_E2E_PICTURE, "folder-question.png") });
+    await press(page, "Add anyway");
+    await page.waitForURL("**/projects/FA?tab=settings");
+    assert.ok(fs.readFileSync(settings, "utf8").includes(`${away}-gone`));
+  } finally {
+    fs.rmSync(far, { recursive: true, force: true });
+    fs.rmSync(settings, { force: true });
+  }
+});
+
 // The last one here: it writes the task settings, which the others don't have.
 flow("projects.add", { server: "empty" }, async ({ page, phone, go }) => {
   const settings = path.join(ws, "content", "tasks", "settings.yaml");
@@ -297,6 +391,7 @@ flow("projects.add", { server: "empty" }, async ({ page, phone, go }) => {
 
     if (!phone) {
       const folder = dialog(page).getByRole("combobox", { name: /^Folder/ });
+      // (what the form asks about it is projects.add-folder)
       await folder.fill(path.join(ws, "not-there"));
       await folder.press("Enter");
       await dialog(page).getByText("This path is not there any more").waitFor();

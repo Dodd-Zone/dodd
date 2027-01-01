@@ -14,23 +14,26 @@
 // bring web up, falls back to the direct start: `pnpm run dev` with the
 // scheduler inside the dashboard, as before.
 
-import { spawn, spawnSync } from "node:child_process";
+import { andNames, childEnv, installedNeeds, OFF_FOR_WEB, settingsNotes, spawn, spawnSync, withWithheld } from "../../packages/core-lib/src/child-process.mjs";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { takeMcpBridgeCredentials, withoutMcpBridgeCredentials } from "../../packages/core-lib/src/mcp-bridge-env.mjs";
+import { maskSecrets } from "../../packages/core-lib/src/mask-secrets.mjs";
 import { RELEASE_MANIFEST, coreDist, strayManifest } from "../../packages/core-lib/src/core-dist.mjs";
 import { artifactStartProblem } from "./lib/doctor-artifact.mjs";
 import { ensureNativeRecorded } from "./lib/native-repair.mjs";
 import { runPnpm } from "./lib/pnpm.mjs";
 import { registerDashboardOwner } from "./lib/dashboard-ownership.mjs";
 import { dashboardEnvironment, parseLaunchPort } from "./lib/launch-port.mjs";
-import { closeNextProject, nextWebCommand } from './lib/next-project.mjs';
+import { WEB_END, closeNextProject, nextWebCommand } from './lib/next-project.mjs';
 
 const coreRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const dashboardRoot = path.join(coreRoot, "apps", "control-plane");
 
 export function startupEnvironments(source = process.env) {
   const env = { ...source };
+  delete env[OFF_FOR_WEB]; // a dashboard's own note: one that a shell holds says nothing about this start
   const credentials = takeMcpBridgeCredentials(env);
   return { helperEnv: withoutMcpBridgeCredentials(env), dashboardEnv: { ...env, ...credentials }, credentials };
 }
@@ -60,6 +63,10 @@ export function prepareStartup({ env = process.env, root = coreRoot, dashboard =
 }
 
 const echo = (role, line) => process.stdout.write(`[${role}] ${line}\n`);
+
+const hidden = (text) => maskSecrets(text, () => "<redacted>");
+/** A child's output, line by line, with keys and passwords hidden, as the supervisor does it. Resolves at its end. */
+const passOn = (from, to) => new Promise((resolve) => createInterface({ input: from }).on("line", (line) => to.write(`${hidden(line)}\n`)).once("close", resolve));
 
 // No top-level await here or in what this file imports statically: the dashboard's
 // self-tests import it through tsx, which may transform it as CommonJS. The supervisor
@@ -100,11 +107,21 @@ async function main() {
       // Keep this launcher's event loop available for source mirror changes and
       // signal forwarding in direct mode as well as under the supervisor.
       process.exitCode = await new Promise((resolve, reject) => {
-        const child = spawn(web.command, web.args, { cwd: project, env: dashboardEnv, stdio: 'inherit', windowsHide: true });
+        const found = workspace ? installedNeeds(workspace, coreRoot, { env: dashboardEnv }) : { names: [], open: [], why: [] };
+        const made = childEnv({ env: dashboardEnv, needs: andNames(found, ['DODD_MCP_BRIDGE_TOKEN', 'DODD_MCP_BRIDGE_HEADERS']), inherited: process.env });
+        for (const line of settingsNotes('the dashboard', made, 'nothing installed names them')) console.log(`[dodd] ${line}`);
+        const child = spawn(web.command, [...WEB_END.args, ...web.args], { cwd: project, env: Object.assign(withWithheld(made.env, made.removed), WEB_END.env), stdio: ['inherit', 'pipe', 'pipe', 'ipc'], windowsHide: true });
+        // Nobody reads it any more (a closed window, a full disk): the dashboard goes on, and a stop still tidies up.
+        for (const to of [process.stdout, process.stderr]) to.on('error', () => {});
+        const said = Promise.all([passOn(child.stdout, process.stdout), passOn(child.stderr, process.stderr)]);
         const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'].map(signal => [signal, () => { deliberate = true; child.kill(signal); }]);
         for (const [signal, handler] of signals) process.on(signal, handler);
         child.once('error', reject);
-        child.once('close', code => {
+        // 'exit', not 'close': a program that the dashboard started and that lives on can hold the output open.
+        child.once('exit', async code => {
+          await Promise.race([said, new Promise(done => { setTimeout(done, 1000).unref(); })]);
+          child.stdout.destroy();
+          child.stderr.destroy();
           for (const [signal, handler] of signals) process.off(signal, handler);
           resolve(code ?? 1);
         });
@@ -124,7 +141,7 @@ async function main() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((error) => {
-    console.error(`[dodd] startup failed: ${error.message}`);
+    console.error(`[dodd] startup failed: ${hidden(error.message)}`);
     process.exitCode = 1;
   });
 }

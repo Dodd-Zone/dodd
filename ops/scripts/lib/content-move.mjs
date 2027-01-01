@@ -22,12 +22,15 @@
 // its exact time back where the copy from its backup keeps it (Windows), since the intakes
 // compare mtimes exactly.
 import { writeFileAtomic } from '../../../packages/core-lib/src/fs-atomic.mjs';
+import { NotUtf8Error, readToWrite } from '../../../packages/core-lib/src/read-to-write.mjs';
 import { trimTrailingSlashes } from '../../../packages/core-lib/src/trim-text.mjs';
+import { isUtf8 } from 'node:buffer';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../../packages/core-lib/src/child-process.mjs';
+import { windowsPowerShell } from '../../../packages/core-lib/src/program-paths.mjs';
 import { rewriteJson } from './path-rewrite.mjs';
 import { stateDirOf } from './legacy-names.mjs';
 import { isManagedDir } from './managed.mjs';
@@ -224,6 +227,9 @@ export function stateRewriter(moves) {
 const STEP_RE = /^\s*[-*+]\s+\[ \]\s+(.+?)\s*$/gm;
 const stepKey = (id, text) => crypto.createHash('sha1').update(`${id}\n${text.trim()}`).digest('hex').slice(0, 12);
 
+// A file that isn't UTF-8, read as the encodings that it may have: read as UTF-8, a path in UTF-16 or one with an é is not found.
+const otherReadings = (bytes) => (isUtf8(bytes) ? [] : ['windows-1252', 'utf-16le', 'utf-16be'].map((name) => new TextDecoder(name).decode(bytes)));
+
 // ------------------------------------------------------------------ plan
 
 /**
@@ -260,30 +266,53 @@ export function planContentMove(ws, rawMoves, { projectRenames = {}, aliases = [
     const inside = path.relative(content, at);
     return inside !== '..' && !inside.startsWith(`..${path.sep}`) && !path.isAbsolute(inside) && fs.existsSync(at);
   };
-  const files = [];
-  const steps = new Map();
-  for (const oldRel of walk(content, '', [])) {
-    const newRel = mapPath(oldRel, moves) ?? oldRel;
-    const text = fs.readFileSync(path.join(content, ...oldRel.split('/')), 'utf8');
+  // A file that is written back has to be UTF-8, or letters are lost. One that only moves may be anything.
+  const canWrite = (rel) => {
+    try { readToWrite(path.join(content, ...rel.split('/')), `content/${rel}`); } catch (e) { if (!(e instanceof NotUtf8Error)) throw e; errors.push(e.message); }
+  };
+  const rewrite = (text, oldRel, newRel) => {
     let { text: next, n } = rewriteText(text, oldRel, newRel, refs, re, exists);
     if (oldRel.startsWith('tasks/') && Object.keys(projectRenames).length) {
       next = next.replace(/^(project:\s*)(['"]?)([^'"\r\n]+)\2(\s*)$/m, (line, a, q, v, sp) => (projectRenames[v.trim()] ? (n++, `${a}${projectRenames[v.trim()]}${sp}`) : line));
     }
+    return { next, n };
+  };
+  const files = [];
+  const steps = new Map();
+  for (const oldRel of walk(content, '', [])) {
+    const newRel = mapPath(oldRel, moves) ?? oldRel;
+    const bytes = fs.readFileSync(path.join(content, ...oldRel.split('/')));
+    const text = bytes.toString('utf8');
+    const { next, n } = rewrite(text, oldRel, newRel);
     if (oldRel !== newRel && oldRel.endsWith('.md')) {
       for (const s of text.matchAll(STEP_RE)) steps.set(stepKey(oldRel, s[1]), stepKey(newRel, s[1]));
     }
-    if (n) files.push({ oldRel, newRel, n, text: next });
+    if (!n) {
+      if (otherReadings(bytes).some((t) => rewrite(t, oldRel, newRel).n)) canWrite(oldRel);
+      continue;
+    }
+    canWrite(oldRel);
+    files.push({ oldRel, newRel, n, text: next });
   }
   // Tasks made from a moved file's open step point at it by key.
   for (const f of walk(path.join(content, 'tasks'), 'tasks', [])) {
     const entry = files.find((x) => x.oldRel === f);
-    const text = entry ? entry.text : fs.readFileSync(path.join(content, ...f.split('/')), 'utf8');
-    const next = text.replace(/^(source:\s*['"]?next-step:)([0-9a-f]{12})/m, (line, a, k) => (steps.has(k) ? a + steps.get(k) : line));
-    if (next === text) continue;
+    const bytes = entry ? null : fs.readFileSync(path.join(content, ...f.split('/')));
+    const text = entry ? entry.text : bytes.toString('utf8');
+    const stepped = (t) => t.replace(/^(source:\s*['"]?next-step:)([0-9a-f]{12})/m, (line, a, k) => (steps.has(k) ? a + steps.get(k) : line));
+    const next = stepped(text);
+    if (next === text) {
+      // One that the first loop has named already is not named twice.
+      if (bytes && !errors.some((e) => e.startsWith(`content/${f} `)) && otherReadings(bytes).some((t) => stepped(t) !== t)) canWrite(f);
+      continue;
+    }
     if (entry) {
       entry.text = next;
       entry.n++;
-    } else files.push({ oldRel: f, newRel: f, n: 1, text: next });
+    } else {
+      canWrite(f);
+      files.push({ oldRel: f, newRel: f, n: 1, text: next });
+    }
   }
   const state = [];
   const stateDir = stateDirOf(ws);
@@ -312,7 +341,7 @@ export function runningWriters() {
   const file = path.join(os.tmpdir(), `content-move-check-${process.pid}.ps1`);
   fs.writeFileSync(file, ps);
   try {
-    return execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8' }).trim();
+    return execFileSync(windowsPowerShell(), ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { encoding: 'utf8' }).trim();
   } finally {
     fs.rmSync(file, { force: true });
   }

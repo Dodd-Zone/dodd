@@ -2,7 +2,7 @@ import path from "path";
 import fs from "fs";
 import { isDeepStrictEqual } from "util";
 import { parseFrontmatter, stringifyFrontmatter } from "@/lib/frontmatter.mjs";
-import { writeFileAtomic } from "@dodd/core-lib";
+import { FileChangedError, replaceFile } from "@dodd/core-lib/fs-atomic";
 import { HeaderTooLargeError, patchFrontmatter } from "@dodd/core-lib/frontmatter";
 import { readToWrite } from "@dodd/core-lib/read-to-write";
 import { NextResponse } from "next/server";
@@ -108,8 +108,9 @@ export async function POST(req: Request) {
   }
 
   try {
-    writeFileAtomic(readmePath, withStatus(raw, toStatus));
+    replaceFile(readmePath, raw, withStatus(raw, toStatus));
   } catch (err) {
+    if (err instanceof FileChangedError) return NextResponse.json({ error: "its README was changed by another program at this moment. Nothing was changed here; try again." }, { status: 409 });
     log.error(`${noun} status change failed`, { slug, fromStatus, toStatus, error: (err as Error).message });
     const todo = err instanceof HeaderTooLargeError ? "Shorten it, then try again." : "Another program may be using the file. Try again in a moment.";
     return NextResponse.json({ error: `its README can't be written: ${why(err)}. ${todo}` }, { status: 500 });

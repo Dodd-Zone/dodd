@@ -16,6 +16,7 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "@dodd/core-lib/fs-atomic";
+import { readToWrite } from "@dodd/core-lib/read-to-write";
 import { stateDirOf } from "./activity.ts";
 import { InboxNoteNotFoundError, archiveLocked, archivedIdFor, findTriaged, readNote, whyNotMoved } from "./inbox.ts";
 import { TaskValidationError, type Task } from "./schema.ts";
@@ -98,8 +99,12 @@ function triageLocked(store: TaskStore, contentDir: string, noteId: string, inpu
     }
     return { fields, body: input.body ?? "" };
   });
-  const note = `${noteId}@${String(readNote(contentDir, noteId).fields.captured ?? "")}`;
+  // Before the first task: a note that is not UTF-8 can't leave the Inbox, and saved as UTF-8 it can count as another one.
+  const raw = inputs.length ? readToWrite(join(contentDir, ...noteId.split("/")), `content/${noteId}`) : undefined;
   const unfinished = readUnfinished(contentDir);
+  const own = `${noteId}@${String(readNote(contentDir, noteId).fields.captured ?? "")}`;
+  // Emptied since its tasks were made, a note has lost its capture time, too: it is known by its name then.
+  const note = raw === undefined || raw.trim() || own in unfinished ? own : Object.keys(unfinished).filter((k) => k.startsWith(`${noteId}@`)).at(-1) ?? own;
   const made = inputs.length ? (unfinished[note] ?? []).flatMap((id) => store.get(id) ?? []) : [];
   const missing = made.length >= inputs.length ? [] : prepared.filter(({ fields }) => !made.some((t) => t.title === String(fields.title).trim()));
   const tasks = [...made];
@@ -115,7 +120,7 @@ function triageLocked(store: TaskStore, contentDir: string, noteId: string, inpu
       to: archivedAs,
       became: tasks.map((t) => t.id),
       reason: tasks.length ? undefined : reason ?? "no task",
-    });
+    }, raw);
   } catch (e) {
     if (!tasks.length) throw e;
     result.warning = `${whyNotMoved(e)} ${known ? "Process it again to finish: no second task is made." : "Archive or delete it there: processing it again would make a second task."}`;

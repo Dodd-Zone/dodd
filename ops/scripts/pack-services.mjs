@@ -10,7 +10,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn, spawnSync } from "node:child_process";
+import { childEnv, moduleNeeds, settingsNotes, spawn, spawnSync } from "../../packages/core-lib/src/child-process.mjs";
+import { windowsPowerShell } from "../../packages/core-lib/src/program-paths.mjs";
 import { fileURLToPath } from "node:url";
 import { isMainModule } from "../../packages/core-lib/src/is-main.mjs";
 import { parseSimpleYaml } from "../../packages/core-lib/src/models.mjs";
@@ -51,6 +52,16 @@ function validPid(pid) {
   return Number.isInteger(pid) && pid > 0;
 }
 
+/** Linux: ended, but its parent hasn't asked for it; in a container whose first program never does, it stays so. */
+function isZombie(pid) {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2).startsWith("Z");
+  } catch {
+    return false;
+  }
+}
+
 export function isPidAlive(pid) {
   if (!validPid(pid)) return false;
   try {
@@ -59,7 +70,8 @@ export function isPidAlive(pid) {
     return e?.code === "EPERM";
   }
   if (process.platform !== "win32") {
-    const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const r = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    if (r.error || r.stderr?.trim()) return !isZombie(pid); // no ps, or one without -p (a small container)
     const stat = (r.stdout || "").trim();
     if (!stat || stat.startsWith("Z")) return false;
   }
@@ -67,7 +79,7 @@ export function isPidAlive(pid) {
 }
 
 function powershell(script, options = {}) {
-  return spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference = 'Stop'; ${script}`], {
+  return spawnSync(windowsPowerShell(), ["-NoProfile", "-NonInteractive", "-Command", `$ErrorActionPreference = 'Stop'; ${script}`], {
     windowsHide: true,
     encoding: "utf8",
     ...options,
@@ -433,6 +445,13 @@ export function discoverServices({ ws, core = DEFAULT_CORE, port = 38472, proble
 }
 
 
+/** What a service gets of this process's environment: the names its module uses. The rest is said by name. */
+function serviceEnv(service, extra = {}) {
+  const made = childEnv({ env: { ...process.env, ...extra }, inherited: process.env, needs: moduleNeeds(service.dir, { cwds: [service.cwd], texts: [service.check, service.prepare, service.start].filter(Boolean) }) });
+  for (const line of settingsNotes(`service '${service.id}'`, made, "its module does not name them")) console.error(`[dodd] ${line}`);
+  return made.env;
+}
+
 export function prepareServices(opts) {
   const services = discoverServices(opts);
   const results = [];
@@ -440,14 +459,14 @@ export function prepareServices(opts) {
     if (!s.prepare) continue;
     let needsPrepare = true;
     if (s.check) {
-      const chk = spawnSync(s.check, { cwd: s.cwd, shell: true, windowsHide: true, encoding: "utf8" });
+      const chk = spawnSync(s.check, { env: serviceEnv(s), cwd: s.cwd, shell: true, windowsHide: true, encoding: "utf8" });
       needsPrepare = chk.status !== 0;
     }
     if (!needsPrepare) {
       results.push({ id: s.id, action: "skipped" });
       continue;
     }
-    const prep = spawnSync(s.prepare, { cwd: s.cwd, shell: true, windowsHide: true, stdio: "inherit" });
+    const prep = spawnSync(s.prepare, { env: serviceEnv(s), cwd: s.cwd, shell: true, windowsHide: true, stdio: "inherit" });
     if (prep.status !== 0) {
       throw new Error(`prepare failed for service '${s.id}' (exit ${prep.status})`);
     }
@@ -486,11 +505,7 @@ function launchWindowsService(service) {
       // The service inherits ignored stdio. Return its identity out of band so it
       // does not hold a launcher output pipe open for the life of the service.
       stdio: "ignore",
-      env: {
-        ...process.env,
-        DODD_SERVICE_LAUNCH_RECEIPT: receipt,
-        DODD_SERVICE_LAUNCH_COMMAND: service.start,
-      },
+      env: serviceEnv(service, { DODD_SERVICE_LAUNCH_RECEIPT: receipt, DODD_SERVICE_LAUNCH_COMMAND: service.start }),
     });
     const value = fs.existsSync(receipt) ? fs.readFileSync(receipt, "utf8") : "";
     if (result.status !== 0) throw new Error(`could not launch service '${service.id}'`, { cause: result.error ?? value });
@@ -504,6 +519,7 @@ function launchWindowsService(service) {
 function launchService(service) {
   if (process.platform === "win32") return launchWindowsService(service);
   const child = spawn(service.start, {
+    env: serviceEnv(service),
     cwd: service.cwd,
     shell: true,
     detached: true,

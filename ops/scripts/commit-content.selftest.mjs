@@ -4,11 +4,13 @@
 //
 //   node ops/scripts/commit-content.selftest.mjs
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { check, failed, passed } from '../../packages/core-lib/src/selftest-check.mjs';
+import { failureNote, whyFailed } from './lib/push-failure.mjs';
 
 // The caller's own DODD_* switches (a port, a workspace, a job) must not steer what is tested here.
 for (const k of Object.keys(process.env)) if (k.startsWith('DODD_') && !k.startsWith('DODD_SELFTEST_')) delete process.env[k];
@@ -584,6 +586,10 @@ for (const committed of [false, true]) {
 }
 }
 
+/** What the dashboard is told of a push that was stopped on purpose, or null. */
+const stopFile = (ws) => path.join(ws, '.dodd', 'cache', 'content-push-stop.json');
+const stop = (ws) => { try { return JSON.parse(fs.readFileSync(stopFile(ws), 'utf8')); } catch { return null; } };
+
 // 5. Secret scan: a token-shaped string aborts, unstages, prints file and rule only.
 if (want('2')) {
 {
@@ -671,6 +677,7 @@ if (want('3')) {
   const sha = g(ws, 'rev-parse', 'HEAD');
   check('retry: unavailable remote is a publication notice after local success', failedPush.status === 0 &&
     /committed .*Content/.test(failedPush.out) && /publication pending: could not read origin\/main/.test(failedPush.out), failedPush.out);
+  check('stop: no network is no stop on purpose, and one failure gives no reason', stop(ws) && stop(ws).why === undefined, JSON.stringify(stop(ws)));
   check('retry: local commit remains visible and pending', sha !== oldRemote &&
     g(ws, 'show', 'HEAD:content/tasks/T-0001-first.md') === 'pending push' && ledger(ws).some((r) => r.sha === sha && !r.pushed), failedPush.out);
   check('retry: failed publication changes no remote', g(remote, 'rev-parse', 'main') === oldRemote);
@@ -698,6 +705,7 @@ if (want('3')) {
   const file = 'content/tasks/T-0001-first.md';
   put(path.join(ws, file), 'pending after hook refusal\n');
   const blocked = run(ws, ['--machine', '--push']);
+  check('stop: a refusing pre-commit hook is remembered', stop(ws)?.why === 'commit-hook', JSON.stringify(stop(ws)));
   check('pre-commit hook: refusal is a local failure and skips publication', blocked.status === 3 &&
     /fixture refused the commit/.test(blocked.out) && !fs.existsSync(path.join(ws, '.dodd/pre-push-ran')) &&
     g(ws, 'rev-parse', 'HEAD') === base && g(ws, 'diff', '--cached', '--name-only') === '' && ledger(ws).length === 0, blocked.out);
@@ -706,6 +714,7 @@ if (want('3')) {
   const sha = g(ws, 'rev-parse', 'HEAD');
   check('pre-push hook: refusal is a separate publication notice', refused.status === 0 &&
     /publication pending: push failed/.test(refused.out), refused.out);
+  check('stop: a refusing pre-push hook is remembered', stop(ws)?.why === 'hook', JSON.stringify(stop(ws)));
   check('pre-push hook: executed and remote stayed at its base', fs.existsSync(path.join(ws, '.dodd/pre-push-ran')) &&
     g(remote, 'rev-parse', 'main') === base);
   check('pre-push hook: snapshot remains visible in HEAD and the pending ledger', sha !== base &&
@@ -731,6 +740,7 @@ for (const recorded of [false, true]) {
   const r = run(ws, ['--machine', '--push']);
   check(`scope: ${recorded ? 'recorded' : 'unrecorded'} out-of-scope commit is refused`,
     r.status === 0 && /publication pending:.*outside the selected paths/.test(r.out), r.out);
+  check('stop: a commit that this push may not take along is remembered', stop(ws)?.why === 'commits', JSON.stringify(stop(ws)));
   check('scope: remote unchanged', g(remote, 'rev-parse', 'main') === base);
   check('scope: machine content is retained and recorded locally', ledger(ws).some((l) => l.paths.includes('content/tasks/T-0001-first.md') && !l.pushed));
 }
@@ -849,6 +859,7 @@ for (const [label, paths, reason] of [
   const r = run(ws, ['--machine', '--push']);
   check('conflict: rebase fails visibly and aborts', r.status === 3 && /rebase failed; aborted/.test(r.out), r.out);
   check('conflict: local branch and pending content survive', g(ws, 'branch', '--show-current') === 'main' && fs.readFileSync(path.join(ws, file), 'utf8') === 'local conflicting content\n' && ledger(ws).some((l) => l.sha === g(ws, 'rev-parse', 'HEAD') && !l.pushed));
+  check('stop: a remote with other changes is remembered', stop(ws)?.why === 'diverged', JSON.stringify(stop(ws)));
   check('conflict: remote unchanged', g(remote, 'rev-parse', 'main') === remoteHead);
 }
 
@@ -865,7 +876,577 @@ for (const recorded of [true, false]) {
   if (recorded) put(path.join(ws, '.dodd/commit-content.jsonl'), JSON.stringify({ time: new Date().toISOString(), sha, paths: [file], task: null, session: null, pushed: false }) + '\n');
   const r = run(ws, ['--machine', '--push']);
   check(`pending secret: refuses a ${recorded ? 'recorded' : 'unrecorded'} commit`, r.status === 1 && /token-github/.test(r.out) && /secret scan of unpublished history/.test(r.out), r.out);
+  check('stop: a key in a waiting commit is remembered with its file, never the key', stop(ws)?.why === 'key-in-commit' && stop(ws).files.join() === file && !fs.readFileSync(stopFile(ws), 'utf8').includes(fake.slice(4, 20)), JSON.stringify(stop(ws)));
   check('pending secret: remote unchanged and secret not echoed', g(remote, 'rev-parse', 'main') === base && !r.out.includes(fake));
+}
+
+// 14b. --machine leaves out only the file with a finding: the rest is committed, the run still fails, nothing is pushed.
+{
+  const { ws, remote } = setup();
+  const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5);
+  const first = 'content/tasks/T-0001-first.md', leaky = 'content/missions/m1/leaky.md';
+  const before = g(remote, 'rev-parse', 'main');
+  put(path.join(ws, leaky), `token: ${fake}\n`);
+  put(path.join(ws, first), `changed, token: ${fake}\n`); // committed before, and changed now
+  put(path.join(ws, 'content/missions/m1/fine.md'), 'fine\n');
+  put(path.join(ws, 'profiles/fine.yaml'), 'a: 1\n');
+  fs.rmSync(path.join(ws, 'content/missions/m1/README.md'));
+  let r = run(ws, ['--machine', '--push']);
+  const done = ['content/missions/m1/README.md', 'content/missions/m1/fine.md', 'profiles/fine.yaml'];
+  check('one out: the run fails', r.status === 1, r.out);
+  check('one out: the rest is committed, also a deletion', filesIn(ws).join() === done.join(), filesIn(ws).join() + r.out);
+  check('one out: both files are named with the rule, the value is not', r.out.includes(`${leaky}  token-github`) && r.out.includes(`${first}  token-github`) && !r.out.includes(fake.slice(4, 20)), r.out);
+  check('one out: the message of the commit names only what is in it', !/leaky|T-0001/.test(g(ws, 'log', '-1', '--format=%B')) && /3 file\(s\)/.test(r.out), r.out);
+  check('one out: a changed file keeps its committed version in the commit and the index', !g(ws, 'show', `HEAD:${first}`).includes(fake) && !g(ws, 'show', `:${first}`).includes(fake));
+  check('one out: a new file is in neither', !g(ws, 'ls-files', leaky) && !g(ws, 'ls-tree', '-r', '--name-only', 'HEAD').includes('leaky'));
+  check('one out: the files stay as they are, nothing is staged', fs.readFileSync(path.join(ws, leaky), 'utf8').includes(fake) && fs.readFileSync(path.join(ws, first), 'utf8').includes(fake) && !g(ws, 'diff', '--cached', '--name-only'));
+  check('one out: nothing is pushed, and the notice names the files', g(remote, 'rev-parse', 'main') === before && stop(ws)?.why === 'key' && stop(ws).files.sort().join() === [leaky, first].join(), JSON.stringify(stop(ws)) + r.out);
+  check('one out: the ledger has the commit as not pushed, with its own files', ledger(ws).length === 1 && ledger(ws)[0].pushed === false && [...ledger(ws)[0].paths].sort().join() === done.join());
+  check('one out: no lock is left', !fs.existsSync(path.join(ws, '.git/index.lock')) && !fs.existsSync(path.join(ws, '.dodd/locks/commit-content.lock')));
+
+  const head = g(ws, 'rev-parse', 'HEAD');
+  r = run(ws, ['--machine', '--push']);
+  check('one out: with a finding in every file nothing is committed', r.status === 1 && /nothing committed/.test(r.out) && g(ws, 'rev-parse', 'HEAD') === head && !g(ws, 'diff', '--cached', '--name-only'), r.out);
+
+  put(path.join(ws, 'content/tasks/T-0002.md'), 'fine\n');
+  for (const args of [['--paths', 'content', 'profiles'], ['--machine', '--paths', 'content']]) {
+    r = run(ws, args);
+    check(`one out: ${args.join(' ')} still commits all or nothing`, r.status === 1 && /nothing committed/.test(r.out) && g(ws, 'rev-parse', 'HEAD') === head, r.out);
+  }
+
+  // A committed file that is renamed and gets a key: the old name goes, the new one waits in the folder.
+  g(ws, 'checkout', '-q', '--', first);
+  fs.renameSync(path.join(ws, first), path.join(ws, 'content/tasks/T-0001-renamed.md'));
+  fs.appendFileSync(path.join(ws, 'content/tasks/T-0001-renamed.md'), `token: ${fake}\n`);
+  r = run(ws, ['--machine', '--no-push']);
+  check('one out: a renamed file with a key is left out under its new name', r.status === 1 && filesIn(ws).join() === [first, 'content/tasks/T-0002.md'].join()
+    && fs.existsSync(path.join(ws, 'content/tasks/T-0001-renamed.md')) && r.out.includes('T-0001-renamed.md  token-github'), filesIn(ws).join() + r.out);
+
+  for (const f of [leaky, 'content/tasks/T-0001-renamed.md']) put(path.join(ws, f), 'taken out\n');
+  r = run(ws, ['--machine', '--push']);
+  check('one out: once the key is gone, all is committed and pushed', r.status === 0 && filesIn(ws).join() === [leaky, 'content/tasks/T-0001-renamed.md'].join()
+    && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD') && !stop(ws), r.out);
+  check('one out: no pushed version ever held the key', !g(remote, 'log', '-p', 'main').includes(fake));
+}
+
+// A committed file is a folder now, with a key in it: the path that Git calls deleted must not bring the folder along.
+for (const beside of [true, false]) {
+  const { ws, remote } = setup();
+  const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5);
+  put(path.join(ws, 'content/notes'), 'a file\n');
+  run(ws, ['--machine', '--push']);
+  fs.rmSync(path.join(ws, 'content/notes'));
+  put(path.join(ws, 'content/notes/secret.md'), `token: ${fake}\n`);
+  if (beside) put(path.join(ws, 'content/notes/fine.md'), 'fine\n');
+  const r = run(ws, ['--machine', '--push']);
+  const label = `one out: a file that became a folder with a key${beside ? ' and another file' : ''}`;
+  check(`${label}: the key is in no commit and not in the index`, r.status === 1 && !g(ws, 'log', '-p', '--all').includes(fake) && !g(ws, 'ls-files').includes('secret.md'), r.out);
+  check(`${label}: the rest is committed`, filesIn(ws).join() === ['content/notes', ...(beside ? ['content/notes/fine.md'] : [])].join(), filesIn(ws).join() + r.out);
+  put(path.join(ws, 'content/notes/secret.md'), 'taken out\n');
+  const next = run(ws, ['--machine', '--push']);
+  check(`${label}: after the repair all is pushed`, next.status === 0 && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD') && !g(remote, 'log', '-p', 'main').includes(fake), next.out);
+}
+
+// A folder renamed only in case: where case doesn't count, Git keeps the committed spelling, so its name for a new file there is not the one on the disk.
+// A folder that became a file. Neither may stop the run, and the scan has to see the file under both names.
+for (const [label, from, to, at] of [
+  ['a folder renamed only in case', 'content/Notes', 'content/notes', 'content/notes/new.md'],
+  ['a folder that became a file', 'content/Notes', null, 'content/Notes'],
+]) {
+  const { ws, remote } = setup();
+  const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5);
+  const folds = g(ws, 'config', '--default', 'false', '--get', 'core.ignorecase') === 'true';
+  put(path.join(ws, from, 'old.md'), 'old\n');
+  run(ws, ['--machine', '--push']);
+  if (to) {
+    fs.renameSync(path.join(ws, from), path.join(ws, 'content/between'));
+    fs.renameSync(path.join(ws, 'content/between'), path.join(ws, to));
+  } else fs.rmSync(path.join(ws, from), { recursive: true });
+  put(path.join(ws, at), `token: ${fake}\n`);
+  put(path.join(ws, 'content/tasks/T-0002.md'), 'fine\n');
+  const before = g(ws, 'rev-parse', 'HEAD');
+  let r = run(ws, ['--paths', 'content', '--no-push']);
+  check(`${label}: named paths with a key are not committed`, r.status === 1 && g(ws, 'rev-parse', 'HEAD') === before && !g(ws, 'diff', '--cached', '--name-only'), r.out);
+  r = run(ws, ['--machine', '--push']);
+  check(`${label}: a new file with a key is named as on the disk, the rest is committed`, r.status === 1 && r.out.includes(`${at}  token-github`) && filesIn(ws).includes('content/tasks/T-0002.md'), r.out);
+  check(`${label}: the key is in no commit and not in the index`, !g(ws, 'log', '-p', '--all').includes(fake) && !g(ws, 'grep', '--cached', '-l', '-e', '').split('\n').some((n) => g(ws, 'show', `:${n}`).includes(fake)));
+  put(path.join(ws, at), 'taken out\n');
+  r = run(ws, ['--machine', '--push']);
+  const name = to && folds ? 'content/Notes/new.md' : at;
+  check(`${label}: without the key the file is committed and pushed`, r.status === 0 && filesIn(ws).join() === name && g(ws, 'show', `HEAD:${name}`) === 'taken out' && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD'), filesIn(ws).join() + r.out);
+  check(`${label}: nothing is left to commit, and the ledger has Git's names`, !g(ws, 'status', '--porcelain', '--untracked-files=all') && ledger(ws).at(-1).paths.join() === name, g(ws, 'status', '--porcelain') + JSON.stringify(ledger(ws).at(-1)));
+  // Both at once, in one commit of a deletion and a new file.
+  if (!to) {
+    fs.rmSync(path.join(ws, at));
+    put(path.join(ws, from, 'old.md'), 'old\n');
+    run(ws, ['--machine', '--push']);
+    fs.rmSync(path.join(ws, from), { recursive: true });
+    put(path.join(ws, at), 'a file\n');
+    r = run(ws, ['--machine', '--push']);
+    check(`${label}: the old files go and the new one comes in one commit`, r.status === 0 && filesIn(ws).join() === ['content/Notes', 'content/Notes/old.md'].join() && !g(ws, 'status', '--porcelain'), filesIn(ws).join() + r.out);
+  }
+}
+
+// The hard form: in the renamed folder a committed file is changed too, below it is another folder, and a letter that Git doesn't fold.
+for (const [label, from, to, ignorecase] of [
+  ['renamed in case, old and new files', 'content/Notes', 'content/notes', null],
+  ['renamed in case, a letter that Git does not fold', 'content/\u00dcbung', 'content/\u00fcbung', null],
+  ['renamed in case, core.ignorecase off', 'content/Notes', 'content/notes', 'false'],
+]) {
+  const { ws, remote } = setup();
+  const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5);
+  g(ws, 'config', 'core.quotepath', 'false');
+  if (ignorecase) g(ws, 'config', 'core.ignorecase', ignorecase);
+  for (const n of ['a.md', 'b.md', 'Sub/c.md']) put(path.join(ws, from, n), 'old\n');
+  run(ws, ['--machine', '--push']);
+  fs.renameSync(path.join(ws, from), path.join(ws, 'content/between'));
+  fs.renameSync(path.join(ws, 'content/between'), path.join(ws, to));
+  const oneDisk = fs.existsSync(path.join(ws, from)), at = oneDisk && !ignorecase && from === 'content/Notes' ? from : to;
+  put(path.join(ws, to, 'a.md'), 'changed\n');
+  fs.rmSync(path.join(ws, to, 'b.md'));
+  put(path.join(ws, to, 'Sub/new.md'), 'new\n');
+  put(path.join(ws, to, 'new.md'), `token: ${fake}\n`);
+  put(path.join(ws, 'content/tasks/T-0002.md'), 'fine\n');
+  let r = run(ws, ['--machine', '--push']);
+  const has = (name) => g(ws, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').includes(name);
+  check(`${label}: all but the file with a key is saved`, r.status === 1 && g(ws, 'show', `HEAD:${at}/a.md`) === 'changed' && !has(`${from}/b.md`) && has(`${at}/Sub/new.md`) && has('content/tasks/T-0002.md') && !has(`${at}/new.md`), r.out);
+  check(`${label}: the file with a key is named as on the disk`, r.out.includes(`${to}/new.md  token-github`), r.out);
+  put(path.join(ws, to, 'new.md'), 'taken out\n');
+  r = run(ws, ['--machine', '--push']);
+  check(`${label}: after the repair all is pushed, and the key never was`, r.status === 0 && has(`${at}/new.md`) && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD') && !g(ws, 'log', '-p', '--all').includes(fake), r.out);
+  check(`${label}: nothing is left to commit`, !g(ws, 'status', '--porcelain', '--untracked-files=all'), g(ws, 'status', '--porcelain', '--untracked-files=all'));
+  check(`${label}: one folder stays one folder`, new Set(g(ws, 'ls-files', 'content').split('\n').map((n) => n.split('/')[1]).filter((n) => n.toLowerCase() === from.split('/')[1].toLowerCase())).size === 1, g(ws, 'ls-files', 'content'));
+  const head = g(ws, 'rev-parse', 'HEAD');
+  r = run(ws, ['--machine', '--push']);
+  check(`${label}: a run with nothing new is no failure and makes no commit`, r.status === 0 && g(ws, 'rev-parse', 'HEAD') === head, r.out);
+}
+
+// A single file renamed in case, with a letter that Git doesn't fold: a rename as any other. With a key it keeps its old name and version.
+{
+  const { ws } = setup();
+  const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5), from = 'content/\u00c4/a.md', to = 'content/\u00e4/a.md';
+  g(ws, 'config', 'core.quotepath', 'false');
+  put(path.join(ws, from), 'old\n');
+  put(path.join(ws, 'content/\u00c4.md'), 'old\n');
+  run(ws, ['--machine']);
+  for (const e of ['', '.md']) {
+    fs.renameSync(path.join(ws, `content/\u00c4${e}`), path.join(ws, 'content/between'));
+    fs.renameSync(path.join(ws, 'content/between'), path.join(ws, `content/\u00e4${e}`));
+  }
+  put(path.join(ws, to), `token: ${fake}\n`);
+  let r = run(ws, ['--machine']);
+  const oneDisk = fs.existsSync(path.join(ws, from));
+  check('a letter that Git does not fold: the file is renamed', r.status === 1 && ['content/\u00e4.md', 'content/\u00c4.md'].map((n) => g(ws, 'ls-files').split('\n').includes(n)).join() === 'true,false', r.out);
+  if (oneDisk) check('a letter that Git does not fold: a file with a key keeps its committed name and version', g(ws, 'show', `HEAD:${from}`) === 'old' && !g(ws, 'ls-files').includes(to), r.out);
+  put(path.join(ws, to), 'taken out\n');
+  r = run(ws, ['--machine']);
+  check('a letter that Git does not fold: after the repair nothing is left', r.status === 0 && !g(ws, 'status', '--porcelain') && g(ws, 'show', `HEAD:${to}`) === 'taken out' && !g(ws, 'log', '-p', '--all').includes(fake), r.out + g(ws, 'status', '--porcelain'));
+}
+
+// Only a part of the renamed folder is committed at first (a file still being written, or one that is named): the rest follows, and nothing stays double.
+for (const first of [['--machine', '--quiet-minutes', '10'], ['--paths', 'content/\u00fcbung/a.md']]) {
+  const { ws, remote } = setup();
+  g(ws, 'config', 'core.quotepath', 'false');
+  for (const n of ['a.md', 'b.md', 'c.md']) put(path.join(ws, 'content/\u00dcbung', n), 'old\n');
+  run(ws, ['--machine', '--push']);
+  fs.renameSync(path.join(ws, 'content/\u00dcbung'), path.join(ws, 'content/between'));
+  fs.renameSync(path.join(ws, 'content/between'), path.join(ws, 'content/\u00fcbung'));
+  if (!fs.existsSync(path.join(ws, 'content/\u00dcbung'))) continue; // here the two are different folders
+  for (const n of ['a.md', 'c.md']) fs.utimesSync(path.join(ws, 'content/\u00fcbung', n), new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
+  put(path.join(ws, 'content/\u00fcbung/b.md'), 'changed\n');
+  const listed = () => g(ws, 'ls-files', 'content').split('\n').filter((n) => /bung/.test(n)).map((n) => n.slice(-4)).sort().join();
+  run(ws, first);
+  check(`a part first (${first[0]}): every file is there once`, listed() === 'a.md,b.md,c.md', listed());
+  const r = run(ws, ['--machine', '--push']);
+  check(`a part first (${first[0]}): then the rest, once, under the new name`, r.status === 0 && listed() === 'a.md,b.md,c.md' && !/\u00dcbung/.test(g(ws, 'ls-files')) && !g(ws, 'status', '--porcelain') && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD'), r.out + g(ws, 'ls-files', 'content'));
+}
+
+// Named paths in the spelling on the disk: also what Git lists under the committed one, and the push takes it along.
+for (const [args, want] of [
+  [['content/notes'], ['content/Notes/a.md', 'content/Notes/b.md', 'content/Notes/new.md']],
+  [['content/Notes'], ['content/Notes/a.md', 'content/Notes/b.md', 'content/Notes/new.md']],
+  [['content/notes/a.md'], ['content/Notes/a.md']],
+]) {
+  const { ws, remote } = setup();
+  for (const n of ['a.md', 'b.md']) put(path.join(ws, 'content/Notes', n), 'old\n');
+  run(ws, ['--machine', '--push']);
+  if (fs.existsSync(path.join(ws, 'content/notes')) && g(ws, 'config', '--default', 'false', '--get', 'core.ignorecase') === 'true') {
+    fs.renameSync(path.join(ws, 'content/Notes'), path.join(ws, 'content/between'));
+    fs.renameSync(path.join(ws, 'content/between'), path.join(ws, 'content/notes'));
+    put(path.join(ws, 'content/notes/a.md'), 'changed\n');
+    put(path.join(ws, 'content/notes/new.md'), 'new\n');
+    fs.rmSync(path.join(ws, 'content/notes/b.md'));
+    const r = run(ws, ['--paths', ...args, '--push']);
+    check(`named in either spelling: ${args.join()} is committed whole and pushed`, r.status === 0 && filesIn(ws).join() === want.join() && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD'), filesIn(ws).join() + r.out);
+  }
+}
+
+// A folder that Git folds, and in it one that it doesn't, named in either spelling: the push takes it along.
+for (const named of ['content/notes/\u00e4', 'content/Notes/\u00c4', 'content/Notes/\u00c4/a.md']) {
+  const { ws, remote } = setup();
+  put(path.join(ws, 'content/Notes/\u00c4/a.md'), 'old\n');
+  run(ws, ['--machine', '--push']);
+  for (const [a, b] of [['content/Notes/\u00c4', 'content/Notes/\u00e4'], ['content/Notes', 'content/notes']]) {
+    fs.renameSync(path.join(ws, a), path.join(ws, 'content/between'));
+    fs.renameSync(path.join(ws, 'content/between'), path.join(ws, b));
+  }
+  put(path.join(ws, 'content/notes/\u00e4/a.md'), 'changed\n');
+  if (fs.existsSync(path.join(ws, 'content/Notes'))) {
+    const r = run(ws, ['--paths', named, '--push']);
+    check(`two levels of both kinds (${named.length}): committed and pushed, nothing left`, r.status === 0 && !g(ws, 'status', '--porcelain') && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD'), r.out + g(ws, 'status', '--porcelain'));
+  }
+}
+
+// Staged by somebody beside the selection, where a folder took the file's place: nothing is committed, the staging stays.
+for (const tracked of [true, false]) {
+  const { ws } = setup();
+  if (tracked) {
+    put(path.join(ws, 'content/b'), 'a file\n');
+    run(ws, ['--machine']);
+  }
+  put(path.join(ws, 'content/b'), 'staged\n');
+  g(ws, 'add', 'content/b');
+  fs.rmSync(path.join(ws, 'content/b'));
+  put(path.join(ws, 'content/b/c.md'), 'new\n');
+  put(path.join(ws, 'content/tasks/T-0002.md'), 'fine\n');
+  const before = g(ws, 'rev-parse', 'HEAD');
+  const r = run(ws, ['--paths', 'content/b/c.md', 'content/tasks/T-0002.md']);
+  check(`staged beside the selection (${tracked ? 'a changed' : 'a new'} file): refused, and the staging stays`, r.status === 2 && g(ws, 'rev-parse', 'HEAD') === before && g(ws, 'show', ':content/b') === 'staged' && !fs.existsSync(path.join(ws, '.git/index.lock')), r.out);
+}
+
+// Announced with `git add -N`, then gone or replaced by a folder: no obstacle for the rest.
+for (const replaced of [true, false]) {
+  const { ws } = setup();
+  put(path.join(ws, 'content/x'), 'soon\n');
+  g(ws, 'add', '-N', 'content/x');
+  fs.rmSync(path.join(ws, 'content/x'));
+  if (replaced) put(path.join(ws, 'content/x/b.md'), 'new\n');
+  put(path.join(ws, 'content/tasks/T-0002.md'), 'fine\n');
+  const r = run(ws, ['--machine']);
+  check(`announced and ${replaced ? 'replaced by a folder' : 'gone'}: the rest is saved`, r.status === 0 && filesIn(ws).join() === ['content/tasks/T-0002.md', ...(replaced ? ['content/x/b.md'] : [])].join(), filesIn(ws).join() + r.out);
+}
+
+// Two spellings of one folder that an earlier version committed: one file is listed twice, and both follow it.
+{
+  const { ws } = setup();
+  put(path.join(ws, 'content/Two/a.md'), 'old\n');
+  if (fs.existsSync(path.join(ws, 'content/two'))) {
+    run(ws, ['--machine']);
+    g(ws, 'config', 'core.ignorecase', 'false');
+    g(ws, 'update-index', '--add', '--cacheinfo', `100644,${g(ws, 'rev-parse', 'HEAD:content/Two/a.md')},content/two/a.md`);
+    g(ws, 'commit', '-q', '-m', 'both');
+    put(path.join(ws, 'content/Two/a.md'), 'new\n');
+    put(path.join(ws, 'content/Two/b.md'), 'new\n');
+    const r = run(ws, ['--machine']);
+    check('two spellings of one folder: a change is saved', r.status === 0 && g(ws, 'show', 'HEAD:content/Two/a.md') === 'new' && g(ws, 'show', 'HEAD:content/two/a.md') === 'new' && filesIn(ws).some((n) => n.endsWith('/b.md')), r.out);
+  }
+}
+
+// Only the new file of a folder that took a file's place is named: the file goes with it, and the ledger says so.
+{
+  const { ws } = setup();
+  put(path.join(ws, 'content/b'), 'a file\n');
+  run(ws, ['--machine', '--push']);
+  fs.rmSync(path.join(ws, 'content/b'));
+  put(path.join(ws, 'content/b/c.md'), 'new\n');
+  const r = run(ws, ['--paths', 'content/b/c.md', '--no-push']);
+  check('a folder in place of a file, only its file named: both are in the commit and the ledger', r.status === 0 && filesIn(ws).join() === 'content/b,content/b/c.md' && [...ledger(ws).at(-1).paths].sort().join() === 'content/b,content/b/c.md', r.out);
+  check('a folder in place of a file, only its file named: nothing is left', !g(ws, 'status', '--porcelain'), g(ws, 'status', '--porcelain'));
+}
+
+// Line ends that Git converts: the file is listed as changed, and nothing of it would be committed.
+{
+  const { ws, remote } = setup();
+  put(path.join(ws, '.gitattributes'), '* text=auto\n');
+  put(path.join(ws, 'content/ends.md'), 'one\ntwo\n');
+  g(ws, 'add', '.gitattributes', 'content/ends.md');
+  g(ws, 'commit', '-q', '-m', 'ends');
+  put(path.join(ws, 'content/ends.md'), 'one\r\ntwo\r\n');
+  let r = run(ws, ['--machine', '--push']);
+  check('line ends only: the job does not fail', r.status === 0, r.out);
+  put(path.join(ws, 'content/tasks/T-0002.md'), 'fine\n');
+  put(path.join(ws, 'content/ends.md'), 'one\r\ntwo\r\n');
+  r = run(ws, ['--machine', '--push']);
+  check('line ends only: another file beside it is saved, and the ledger has only that', r.status === 0 && filesIn(ws).join() === 'content/tasks/T-0002.md' && ledger(ws).at(-1).paths.join() === 'content/tasks/T-0002.md', r.out);
+}
+
+// 14c. --machine leaves out a link and all below it, and names the link, not what it leads to.
+{
+  const { ws, dir, remote } = setup();
+  const outside = path.join(dir, 'outside');
+  const before = g(remote, 'rev-parse', 'main');
+  const type = process.platform === 'win32' ? 'junction' : 'dir';
+  put(path.join(outside, 'external-canary.md'), 'outside\n');
+  put(path.join(outside, 'T-0001-first.md'), 'outside\n');
+  fs.symlinkSync(outside, path.join(ws, 'content/missions/linked'), type);
+  fs.renameSync(path.join(ws, 'content/tasks'), path.join(dir, 'tasks-moved')); // a committed folder is a link now
+  fs.symlinkSync(outside, path.join(ws, 'content/tasks'), type);
+  put(path.join(ws, 'content/missions/m1/fine.md'), 'fine\n');
+  const r = run(ws, ['--machine', '--push']);
+  check('link out: the run fails and names both links', r.status === 2 && /^ {2}content\/missions\/linked$/m.test(r.out) && /^ {2}content\/tasks$/m.test(r.out), r.out);
+  check('link out: the rest is committed', filesIn(ws).join() === 'content/missions/m1/fine.md', filesIn(ws).join() + r.out);
+  check('link out: what lies behind a link is neither named nor committed', !r.out.includes('external-canary') && !g(ws, 'ls-tree', '-r', '--name-only', 'HEAD').includes('canary'), r.out);
+  check('link out: files of a folder that became a link are not committed as deleted', g(ws, 'show', 'HEAD:content/tasks/T-0001-first.md').includes('id: T-0001') && !g(ws, 'diff', '--cached', '--name-only'));
+  check('link out: nothing is pushed', g(remote, 'rev-parse', 'main') === before && stop(ws)?.why === 'link', JSON.stringify(stop(ws)));
+  const head = g(ws, 'rev-parse', 'HEAD');
+  const again = run(ws, ['--machine', '--push']);
+  check('link out: with only links left it fails and commits nothing', again.status === 2 && g(ws, 'rev-parse', 'HEAD') === head, again.out);
+  const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5);
+  put(path.join(ws, 'content/missions/m1/leaky.md'), `token: ${fake}\n`);
+  put(path.join(ws, 'content/missions/m1/fine-2.md'), 'fine\n');
+  const both = run(ws, ['--machine', '--no-push']);
+  check('link out: together with a key both are named, the rest is committed', both.status === 1 && /leaky\.md {2}token-github/.test(both.out) && /^ {2}content\/tasks$/m.test(both.out)
+    && filesIn(ws).join() === 'content/missions/m1/fine-2.md', both.out);
+  for (const l of ['content/missions/linked', 'content/tasks']) fs.unlinkSync(path.join(ws, l));
+  check('link out: the linked folder is untouched', fs.readdirSync(outside).sort().join() === 'T-0001-first.md,external-canary.md');
+  fs.symlinkSync(outside, path.join(ws, 'content', fake), type);
+  const named = run(ws, ['--machine', '--no-push']);
+  check('link out: a link whose name holds a key is not named', named.status !== 0 && !named.out.includes(fake.slice(4, 20)) && /a name that is not shown/.test(named.out), named.out);
+  fs.unlinkSync(path.join(ws, 'content', fake));
+}
+
+// Many links, some of them leading back here: Git never walks behind them. Too many for one command: nothing is committed, at once and without a lock.
+for (const count of [150, 700]) {
+  const { ws, dir } = setup();
+  const outside = path.join(dir, 'outside');
+  put(path.join(outside, 'external-canary.md'), 'outside\n');
+  const many = path.join(ws, 'content/missions/m1/node_modules');
+  fs.mkdirSync(many, { recursive: true });
+  for (let i = 0; i < count; i++) fs.symlinkSync([outside, ws, path.join(ws, 'content')][i % 3], path.join(many, `a-package-with-a-long-name-${i}`), process.platform === 'win32' ? 'junction' : 'dir');
+  put(path.join(ws, 'content/missions/m1/fine.md'), 'fine\n');
+  const head = g(ws, 'rev-parse', 'HEAD');
+  const start = Date.now();
+  const r = run(ws, ['--machine', '--push']);
+  const fits = count === 150;
+  check(`link out: ${count} links: ${fits ? 'the rest is committed' : 'nothing is committed, and one is named'}`, r.status === 2 && stop(ws)?.why === 'link' && !r.out.includes('external-canary')
+    && /node_modules\/a-package/.test(r.out) && (fits ? filesIn(ws).join() === 'content/missions/m1/fine.md' && /and 130 more/.test(r.out) : g(ws, 'rev-parse', 'HEAD') === head && /and 699 more, too many/.test(r.out)), r.out);
+  check(`link out: ${count} links: it ends soon and leaves no lock`, Date.now() - start < 14000 && !fs.existsSync(path.join(ws, '.git/index.lock')), `${Date.now() - start} ms`);
+  const named = run(ws, ['--paths', 'content/missions/m1/fine.md']);
+  check(`link out: ${count} links: named paths go on`, named.status === 0, named.out);
+}
+
+// 15. A push that was stopped on purpose is remembered for the dashboard until the next good one.
+{
+  const { ws, remote } = setup();
+  const fake = 'gh' + 'p_' + 'A1b2C3d4'.repeat(5);
+  const leaky = 'content/missions/m1/leaky.md';
+  const why = () => JSON.stringify(stop(ws));
+  put(path.join(ws, leaky), `token: ${fake}\n`);
+  run(ws, ['--machine', '--no-push']);
+  run(ws, ['--machine', '--push', '--dry-run']);
+  check('stop: without a push, and in a preview, nothing is remembered', !fs.existsSync(stopFile(ws)));
+  const r = run(ws, ['--machine', '--push']);
+  check('stop: a key is remembered with its file', r.status === 1 && stop(ws)?.why === 'key' && stop(ws).files.join() === leaky && stop(ws).more === 0 && Date.parse(stop(ws).at) > 0, why());
+  check('stop: the key itself is not in the record', !fs.readFileSync(stopFile(ws), 'utf8').includes(fake.slice(4, 20)));
+  run(ws, ['--paths', 'content/tasks', '--push']);
+  check('stop: a run over other files that sends nothing leaves it', stop(ws)?.why === 'key', why());
+  run(ws, ['--machine', '--push'], { COMMIT_CONTENT_QUIET_MINUTES: '10' });
+  check('stop: a run that leaves the file for later leaves it', stop(ws)?.why === 'key', why());
+  run(ws, ['--machine']);
+  run(ws, ['--machine', '--no-push', '--dry-run']);
+  check('stop: a run that only leaves the push out, or a preview, leaves it', stop(ws)?.why === 'key', why());
+  const off = run(ws, ['--machine', '--no-push']);
+  check('stop: it goes when the push of the job is switched off, whatever the run finds', off.status === 1 && !fs.existsSync(stopFile(ws)), off.out + why());
+  run(ws, ['--machine', '--push']);
+  put(path.join(ws, leaky), 'token: taken out\n');
+  const good = run(ws, ['--machine', '--push']);
+  check('stop: the next good push forgets it', good.status === 0 && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD') && !fs.existsSync(stopFile(ws)), good.out + why());
+
+  const named = `content/missions/m1/${fake}.md`;
+  put(path.join(ws, named), `token: ${fake}\n`);
+  run(ws, ['--paths', named, '--push']);
+  check('stop: a file name that holds a key is only counted', stop(ws)?.why === 'key' && stop(ws).files.length === 0 && stop(ws).more === 1 && !fs.readFileSync(stopFile(ws), 'utf8').includes(fake.slice(4, 20)), why());
+  fs.rmSync(path.join(ws, named));
+  run(ws, ['--machine', '--push']);
+  check('stop: with the file gone and nothing left to send, it is forgotten', !fs.existsSync(stopFile(ws)), why());
+
+  put(stopFile(ws), '{broken');
+  put(path.join(ws, 'content/tasks/T-0001-first.md'), 'good again\n');
+  const over = run(ws, ['--machine', '--push']);
+  check('stop: a damaged record is no obstacle and goes too', over.status === 0 && !fs.existsSync(stopFile(ws)), over.out);
+
+  put(path.join(ws, 'content/tasks/T-0001-first.md'), 'staged by hand\n');
+  g(ws, 'add', 'content/tasks/T-0001-first.md');
+  run(ws, ['--machine', '--push']);
+  check('stop: files staged by somebody else are remembered', stop(ws)?.why === 'staged' && stop(ws).files.join() === 'content/tasks/T-0001-first.md', why());
+  g(ws, 'reset', '-q');
+  run(ws, ['--paths', 'content/tasks/T-0001-first.md']);
+  put(path.join(ws, 'content/tasks/T-0002-other.md'), 'other\n');
+  const part = run(ws, ['--paths', 'content/tasks/T-0002-other.md', '--push']);
+  check('stop: a commit of Dodd that a push of named paths leaves is only waiting', /outside the selected paths/.test(part.out) && stop(ws)?.why === 'waiting', part.out + why());
+  g(ws, 'checkout', '-qb', 'side');
+  run(ws, ['--machine', '--push']);
+  check('stop: another branch than main is remembered', stop(ws)?.why === 'branch', why());
+  g(ws, 'checkout', '-q', 'main');
+
+  const guard = path.join(remote, 'hooks', 'pre-receive');
+  put(guard, '#!/bin/sh\nexit 1\n');
+  fs.chmodSync(guard, 0o755);
+  run(ws, ['--machine', '--push']);
+  check('stop: a refusal by a rule of the server is remembered', stop(ws)?.why === 'server', why());
+  fs.rmSync(guard);
+  run(ws, ['--machine', '--push']);
+  check('stop: and forgotten after the next good push', !fs.existsSync(stopFile(ws)), why());
+
+  g(ws, 'remote', 'set-url', '--push', 'origin', path.join(remote, 'gone'));
+  put(path.join(ws, 'content/tasks/T-0001-first.md'), 'no rights\n');
+  const away = run(ws, ['--machine', '--push']);
+  check('stop: a push that could not be sent is no stop on purpose', /push failed/.test(away.out) && stop(ws) && stop(ws).why === undefined, away.out + why());
+
+  fs.symlinkSync(remote, path.join(ws, 'content', 'elsewhere'), process.platform === 'win32' ? 'junction' : 'dir');
+  run(ws, ['--machine', '--push']);
+  check('stop: a link among the content is remembered', stop(ws)?.why === 'link', why());
+}
+
+// 16. Why a push failed: one word, found by Git's own, and nothing else of what it said. The login is made up here.
+const LOGIN = ['mia', 'pa55' + 'phrase'].join(':');
+{
+  const url = `https://${LOGIN}@git.example.com/mia/notes.git/`, refused = '!\tabc:refs/heads/main\t[remote rejected] ';
+  const fails = [
+    ['fetch', 'network', `fatal: unable to access '${url}': Could not resolve host: git.example.com`],
+    ['fetch', 'network', `fatal: unable to access '${url}': Failed to connect to git.example.com port 443 after 21 ms: Could not connect to server`],
+    ['push', 'network', `fatal: unable to access '${url}': Recv failure: Connection reset by peer`],
+    ['fetch', 'network', 'ssh: connect to host git.example.com port 22: Connection timed out\r\nfatal: Could not read from remote repository.'],
+    ['fetch', 'sign-in', `fatal: Authentication failed for '${url}'`],
+    ['fetch', 'sign-in', `fatal: could not read Password for '${url}': terminal prompts disabled`],
+    ['fetch', 'sign-in', 'git' + '@git.example.com: Permission denied (publickey).\r\nfatal: Could not read from remote repository.'],
+    ['push', 'rights', `remote: Permission to mia/notes.git denied to ${LOGIN}.\nfatal: unable to access '${url}': The requested URL returned error: 403`],
+    ['push', 'rights', 'ERROR: Permission to mia/notes.git denied to ben.\nfatal: Could not read from remote repository.'],
+    ['push', 'rights', "remote: error: cannot lock ref 'refs/heads/main': Unable to create '/srv/notes.git/refs/heads/main.lock': Permission denied        ", `${refused}(failed to update refs)`],
+    ['fetch', 'rights', `remote: Write access to repository not granted.\nfatal: unable to access '${url}': The requested URL returned error: 403`],
+    ['push', 'rights', 'ERROR: The key you are authenticating with has been marked as read only.\nfatal: Could not read from remote repository.'],
+    ['push', 'rights', 'remote: error: insufficient permission for adding an object to repository database ./objects', `${refused}(unpacker error)`],
+    ['push', 'other', `remote: GitLab is in maintenance mode.\nfatal: unable to access '${url}': The requested URL returned error: 403`],
+    ['fetch', 'other', `fatal: unable to access '${url}': The requested URL returned error: 403`],
+    ['push', 'other', `remote: The repository is temporarily read-only. Please try again later.\nfatal: unable to access '${url}': The requested URL returned error: 403`],
+    ['push', 'other', `remote: You can't push code to a read-only GitLab instance.\nfatal: unable to access '${url}': The requested URL returned error: 403`],
+    ['push', 'rights', `remote: Permission to mia/maintenance.git denied to mia.\nfatal: unable to access '${url}': The requested URL returned error: 403`],
+    ['push', 'other', `fatal: unable to access '${url}': The requested URL returned error: 503`],
+    ['push', 'other', 'error: remote unpack failed: unable to create temporary object directory', `${refused}(unpacker error)`], // also a full disk
+    ['fetch', 'other', `fatal: repository '${url}' not found`],
+    ['fetch', 'other', `Schwerwiegender Fehler: ${url}`],
+    ['push', 'newer', '', '!\tabc:refs/heads/main\t[rejected] (fetch first)'],
+  ];
+  for (const [step, why, stderr, stdout = ''] of fails) {
+    const r = { status: 128, stdout, stderr }, note = failureNote(step, r);
+    check(`failure: ${why} for ${stderr.replaceAll(LOGIN, '...').slice(0, 60)}`, whyFailed(step, r) === why, whyFailed(step, r));
+    check('failure: the note for the log has nothing of what Git said', !/mia|pa55|example|notes|srv/.test(note), note);
+  }
+  const late = { status: null, stdout: '', stderr: '', error: { code: 'ETIMEDOUT' } };
+  check('failure: no answer at all is the network, a push that takes too long is not', whyFailed('fetch', late) === 'network' && whyFailed('push', late) === 'other');
+  check('failure: the number of an answer that is not known is in the log', / code 128, HTTP 503$/.test(failureNote('push', { status: 128, stderr: fails.find(([, , said]) => said.endsWith('503'))[2] })));
+}
+
+// 17. A push that failed is remembered for the same notice: what somebody has to repair at once, what can pass only when it lasts.
+{
+  const { ws, remote } = setup();
+  const why = () => JSON.stringify(stop(ws)), file = 'content/tasks/T-0001-first.md';
+  const quiet = () => Boolean(stop(ws)) && stop(ws).why === undefined;
+  const private_ = (r) => !/mia|pa55|127\.0\.0\.1|fatal/.test(r.out + (fs.existsSync(stopFile(ws)) ? fs.readFileSync(stopFile(ws), 'utf8') : ''));
+  const earlier = (hours) => put(stopFile(ws), JSON.stringify({ ...stop(ws), since: new Date(Date.now() - hours * 3_600_000).toISOString() }));
+  const nobody = `git://${LOGIN}@127.0.0.1:1/notes.git`;
+  g(ws, 'remote', 'set-url', 'origin', nobody);
+  run(ws, ['--machine', '--push']);
+  check('failed: with nothing to send, nothing is remembered', !fs.existsSync(stopFile(ws)), why());
+  put(path.join(ws, file), 'one\n');
+  const first = run(ws, ['--machine', '--push']);
+  check('failed: one failure of the network gives no reason to show, only its time', first.status === 0 && stop(ws)?.since === stop(ws)?.at && quiet() && /no connection to the remote/.test(first.out), first.out + why());
+  check('failed: no login and no word of Git in the output or the record', private_(first), first.out + why());
+  const since = stop(ws)?.since;
+  run(ws, ['--machine', '--push']);
+  check('failed: another one soon after keeps the first time and stays quiet', stop(ws)?.since === since && quiet(), why());
+  earlier(4);
+  const lasting = run(ws, ['--machine', '--push']);
+  check('failed: one that lasts is shown', stop(ws)?.why === 'network' && private_(lasting), lasting.out + why());
+
+  g(ws, 'remote', 'set-url', 'origin', remote);
+  run(ws, ['--machine', '--push']);
+  check('failed: the next good push forgets it', !fs.existsSync(stopFile(ws)) && g(remote, 'rev-parse', 'main') === g(ws, 'rev-parse', 'HEAD'), why());
+
+  put(path.join(ws, file), 'two\n');
+  g(ws, 'remote', 'set-url', 'origin', nobody);
+  run(ws, ['--machine', '--push']);
+  put(stopFile(ws), JSON.stringify({ ...stop(ws), at: new Date(Date.now() - 5 * 3_600_000).toISOString(), since: new Date(Date.now() - 6 * 3_600_000).toISOString() }));
+  g(ws, 'remote', 'set-url', 'origin', remote);
+  g(ws, 'push', '-q', 'origin', 'main');
+  put(path.join(ws, file), 'three\n');
+  g(ws, 'remote', 'set-url', 'origin', nobody);
+  run(ws, ['--machine', '--push']);
+  check('failed: after a good push by hand the count begins again', stop(ws)?.why === undefined && Date.now() - Date.parse(stop(ws)?.since) < 60_000, why());
+  for (const damaged of ['{broken', 'null', '[]', '{"at":"soon","since":7}', JSON.stringify({ at: new Date().toISOString(), since: '2999-01-01T00:00:00Z' })]) {
+    put(stopFile(ws), damaged);
+    const r = run(ws, ['--machine', '--push']);
+    check(`failed: a damaged record (${damaged.slice(0, 12)}) is no obstacle and no alarm`, r.status === 0 && stop(ws)?.since === stop(ws)?.at && quiet(), r.out + why());
+  }
+
+  // A push that goes to another address than the fetch can meet something newer every time.
+  const other = path.join(path.dirname(remote), 'other.git');
+  fs.rmSync(stopFile(ws), { force: true });
+  g(ws, 'remote', 'set-url', 'origin', remote);
+  g(path.dirname(remote), 'clone', '-q', '--bare', remote, other);
+  g(other, 'update-ref', 'refs/heads/main', g(other, '-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit-tree', '-p', 'main', '-m', 'newer', 'main^{tree}'));
+  g(ws, 'remote', 'set-url', '--push', 'origin', other);
+  const once = run(ws, ['--machine', '--push']);
+  check('failed: something newer at the remote once is quiet', /has something newer/.test(once.out) && quiet(), once.out + why());
+  earlier(4);
+  run(ws, ['--machine', '--push']);
+  check('failed: ... and is shown when it lasts', stop(ws)?.why === 'other', why());
+
+  // The remote answers a push with a status of its own.
+  let status = 403;
+  const server = http.createServer((_, res) => { res.writeHead(status, status === 401 ? { 'WWW-Authenticate': 'Basic realm="x"' } : {}); res.end(); });
+  await new Promise((go) => server.listen(0, '127.0.0.1', go));
+  g(ws, 'remote', 'set-url', 'origin', remote);
+  g(ws, 'remote', 'set-url', '--push', 'origin', `http://${LOGIN}@127.0.0.1:${server.address().port}/notes.git`);
+  const push = () => runAsync(ws, ['--machine', '--push'], { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1', LANG: 'de_DE.UTF-8', LANGUAGE: 'de' });
+  const rights = await push();
+  check('failed: no right to write is shown at the first failure', stop(ws)?.why === 'rights' && private_(rights) && /no right to write/.test(rights.out), rights.out + why());
+  status = 503;
+  await push();
+  check('failed: what can pass does not take its place', stop(ws)?.why === 'rights', why());
+  status = 401;
+  const signIn = await push();
+  check('failed: a refused sign-in is shown at the first failure', stop(ws)?.why === 'sign-in' && private_(signIn), signIn.out + why());
+
+  // One notice: a stop on purpose first, until a run has looked at what it was about.
+  const held = (files) => put(stopFile(ws), JSON.stringify({ at: new Date().toISOString(), why: 'key', files, more: 0, selection: ['content', 'profiles'] }));
+  held([file]);
+  g(ws, 'remote', 'set-url', 'origin', nobody);
+  run(ws, ['--machine', '--push']);
+  check('failed: a stop on purpose stays when the network fails', stop(ws)?.why === 'key', why());
+  g(ws, 'remote', 'set-url', 'origin', remote);
+  put(path.join(ws, 'content/tasks/T-0002-other.md'), 'other\n');
+  await runAsync(ws, ['--paths', 'content/tasks', '--push'], { NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' });
+  check('failed: ... and when a run over other files is refused', stop(ws)?.why === 'key', why());
+  status = 503;
+  await push();
+  check('failed: a stop on purpose stays when the push fails for what can pass', stop(ws)?.why === 'key', why());
+  status = 401;
+  g(ws, 'remote', 'set-url', 'origin', `http://127.0.0.1:${server.address().port}/notes.git`);
+  await push();
+  check('failed: a stop on purpose stays when the fetch is refused, as nothing was looked at', stop(ws)?.why === 'key', why());
+  g(ws, 'remote', 'set-url', 'origin', remote);
+  await push();
+  check('failed: once the key is gone and the remote refuses, that is said', stop(ws)?.why === 'sign-in', why());
+  put(path.join(ws, 'content/tasks/leaky.md'), `token: ${'gh' + 'p_' + 'A1b2C3d4'.repeat(5)}\n`);
+  await push();
+  check('failed: a stop on purpose takes the place of a failure', stop(ws)?.why === 'key', why());
+  await new Promise((go) => server.close(go));
+}
+
+// 18. The reason is found by Git's own words, so fetch and push run in the C locale, also where no translation is installed to show it.
+{
+  const { ws } = setup();
+  const seen = (name) => path.join(ws, '.dodd', name).replaceAll('\\', '/');
+  const read = (name) => (fs.existsSync(seen(name)) ? fs.readFileSync(seen(name), 'utf8').trim() : 'not run');
+  put(path.join(ws, 'content/tasks/T-0001-first.md'), 'locale\n');
+  put(path.join(ws, '.git/hooks/pre-push'), `#!/bin/sh\necho "$LC_ALL" > '${seen('lc-push')}'\n`);
+  fs.chmodSync(path.join(ws, '.git/hooks/pre-push'), 0o755);
+  run(ws, ['--machine', '--push'], { LC_ALL: '' });
+  check('failed: the push runs in the C locale', read('lc-push') === 'C', read('lc-push'));
+  g(ws, 'remote', 'set-url', 'origin', 'ssh://git.invalid/notes.git');
+  run(ws, ['--machine', '--push'], { LC_ALL: '', GIT_SSH_VARIANT: 'ssh', GIT_SSH_COMMAND: `echo "$LC_ALL" > '${seen('lc-fetch')}'; false` });
+  check('failed: the fetch runs in the C locale', read('lc-fetch') === 'C', read('lc-fetch'));
 }
 }
 

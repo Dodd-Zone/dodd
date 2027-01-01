@@ -15,8 +15,8 @@ name: ci
 # - the five self-test jobs (`checks`, `checks-scripts`, `checks-dashboard`,
 #   `checks-dashboard-2`, `checks-dashboard-scripts`) and the six browser jobs
 #   `dashboard-e2e-1` to `-6` run in parallel on ubuntu-latest;
-# - the short jobs (`leak-scan`, `changelog`, `changes`) run on ubuntu-latest too,
-#   so they never wait for a self-test job;
+# - the short job `changes` (shown as `leak-scan`) runs on ubuntu-latest too: it scans for
+#   leaks and says which self-tests the change needs;
 # - the macOS job (about 10x the minutes) runs only while the MACOS_CI variable is 1,
 #   and then only for the release PR (stage -> main), pushes to main and manual runs;
 #   a manual run with the `macos` input runs it whatever the variable;
@@ -55,48 +55,6 @@ permissions:
   contents: read
 
 jobs:
-  leak-scan:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 26
-      # The org denylist is a repository secret, never a committed file. It is
-      # passed through env (not interpolated into the script) and the scan prints
-      # denylisted matches masked. On pushes (main, stage) and manual runs a missing secret fails the
-      # gate; pull requests from forks get no secrets and run the generic rules.
-      - name: Leak scan
-        env:
-          LEAK_SCAN_DENYLIST: ${{ secrets.LEAK_SCAN_DENYLIST }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          if [ "$EVENT_NAME" != "pull_request" ]; then
-            node ops/scripts/leak-scan.mjs --require-denylist
-          else
-            node ops/scripts/leak-scan.mjs
-          fi
-
-  # A change to shipped code needs a changelog fragment (docs/shipping.md).
-  # Pull requests into stage only: the release PR (stage -> main) has dated the
-  # section, and release-pr.yml gates it instead. The step's run: is not a
-  # "- run:" line, so release.mjs (which replays those) skips it.
-  changelog:
-    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref != 'main'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 26
-      - name: Changelog entry
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          SKIP: ${{ contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
-        run: node ops/scripts/changelog-check.mjs --base "$BASE"
-
   # Which self-test groups the run needs (ops/scripts/ci-select.mjs): from a PR's
   # changed paths, every group for pushes and manual runs. Only docs/, changelog/,
   # CHANGELOG.md and README.md count as docs (a .md elsewhere can be read by a
@@ -104,7 +62,11 @@ jobs:
   # train head whose full run passed) selects none: the train ran the suite
   # (docs/shipping.md, "Merge train"). The event and SHAs go through env, never
   # into the script; actions: read lets it read the train's run.
+  # The leak scan runs in the same job, so a run starts one short job, not two. The job shows as `leak-scan`: the
+  # council looks for a check with that name (council-small.mjs). Its id stays `changes`, which every gate below names.
+  # A leak stops the tests: the run is red anyway, and the next commit starts them. The changelog check is in pr-text.yml.
   changes:
+    name: leak-scan
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -114,10 +76,10 @@ jobs:
       groups: ${{ steps.select.outputs.groups }}
       skip: ${{ steps.select.outputs.skip }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '2' }}
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       - name: Which self-tests does the change need?
@@ -141,6 +103,22 @@ jobs:
             node "$RUNNER_TEMP/ci-base/ops/scripts/ci-select.mjs"
           else
             printf 'groups=packages hooks scripts dashboard\ncode=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
+      # The org denylist is a repository secret, never a committed file. It is
+      # passed through env (not interpolated into the script) and the scan prints
+      # denylisted matches masked. On pushes (main, stage) and manual runs a missing secret fails the
+      # gate; pull requests from forks get no secrets and run the generic rules.
+      # Also when the step above failed: one run shows both faults.
+      - name: Leak scan
+        if: ${{ !cancelled() }}
+        env:
+          LEAK_SCAN_DENYLIST: ${{ secrets.LEAK_SCAN_DENYLIST }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            node ops/scripts/leak-scan.mjs --require-denylist
+          else
+            node ops/scripts/leak-scan.mjs
           fi
 
   # The self-tests are split into five jobs that run at the same time on separate
@@ -171,14 +149,14 @@ jobs:
         node: ${{ fromJSON(github.event_name == 'pull_request' && '[26]' || '[24, 26]') }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Each job keeps pnpm and temp files in its own runner temp folder (cleared per job).
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
       - name: Per-job temp folder
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           cache: pnpm
@@ -208,14 +186,14 @@ jobs:
       CI_SKIP: ${{ needs.changes.outputs.skip }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Each job keeps pnpm and temp files in its own runner temp folder (cleared per job).
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
       - name: Per-job temp folder
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -245,14 +223,14 @@ jobs:
       CI_SKIP: ${{ needs.changes.outputs.skip }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Each job keeps pnpm and temp files in its own runner temp folder (cleared per job).
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
       - name: Per-job temp folder
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -260,7 +238,7 @@ jobs:
       - name: Native modules
         run: node ops/scripts/ensure-native.mjs
       - name: Next build cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/control-plane/.next/cache
           key: next-build-${{ runner.os }}-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/control-plane/app/**', 'apps/control-plane/components/**', 'apps/control-plane/lib/**') }}
@@ -293,14 +271,14 @@ jobs:
       CI_SKIP: ${{ needs.changes.outputs.skip }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Each job keeps pnpm and temp files in its own runner temp folder (cleared per job).
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
       - name: Per-job temp folder
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -308,7 +286,7 @@ jobs:
       - name: Native modules
         run: node ops/scripts/ensure-native.mjs
       - name: Next build cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/control-plane/.next/cache
           key: next-build-${{ runner.os }}-node26-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/control-plane/app/**', 'apps/control-plane/components/**', 'apps/control-plane/lib/**') }}
@@ -330,14 +308,14 @@ jobs:
       CI_SKIP: ${{ needs.changes.outputs.skip }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Each job keeps pnpm and temp files in its own runner temp folder (cleared per job).
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
       - name: Per-job temp folder
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -376,14 +354,14 @@ jobs:
     env:
       CI_SKIP: ${{ needs.changes.outputs.skip }}
     steps: &e2e-steps
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # pnpm and temp files stay in the runner's temp folder, like the self-test jobs.
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
       - name: Per-job temp folder
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       # In a pull request a part can be left without specs: it then ends here, before the install.
@@ -393,7 +371,7 @@ jobs:
       # The pnpm cache only for a part that installs: without a store the action's last step fails the job.
       - name: Dependency cache
         if: steps.part.outputs.work == 'true'
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm
@@ -417,7 +395,7 @@ jobs:
         run: node -p '"NODE_MAJOR=" + process.versions.node.split(".")[0]' >> "$GITHUB_ENV"
       - name: Next build cache
         if: steps.part.outputs.work == 'true'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/control-plane/.next-e2e/cache
           key: next-e2e-${{ runner.os }}-node${{ env.NODE_MAJOR }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ hashFiles('apps/control-plane/app/**', 'apps/control-plane/components/**', 'apps/control-plane/lib/**') }}
@@ -427,7 +405,7 @@ jobs:
         run: node apps/control-plane/e2e/run.mjs --shard "${GITHUB_JOB##*-}/6" --out "$RUNNER_TEMP/e2e-out"
       - name: Failure screenshots and server logs
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-output-${{ github.job }}
           path: ${{ runner.temp }}/e2e-out
@@ -506,15 +484,14 @@ jobs:
           test "$PARTS" = "success success success success success success"
 
   # The required check: one name for the whole workflow. Red when a job failed or was cancelled
-  # (a skipped job counts as passed: a group the change did not select, macOS, the changelog check
-  # outside a PR), when the jobs API shows any job that is not success or skipped, and when a leg
+  # (a skipped job counts as passed: a group the change did not select, macOS), when the jobs API shows any job that is not success or skipped, and when a leg
   # of the `checks` matrix, or a dashboard job the selected groups call for, is missing or not
   # success: GitHub can report a matrix as success when a leg was cancelled before a runner was
   # assigned, so the needs result is not enough (ops/scripts/ci-summary.mjs). `if: always()` so it reports even when a job failed.
   # Add every new job to `needs`.
   ci-summary:
     if: ${{ always() }}
-    needs: [leak-scan, changelog, changes, checks, checks-scripts, checks-dashboard, checks-dashboard-2, checks-dashboard-scripts, dashboard-e2e-1, dashboard-e2e-2, dashboard-e2e-3, dashboard-e2e-4, dashboard-e2e-5, dashboard-e2e-6, dashboard-e2e, macos]
+    needs: [changes, checks, checks-scripts, checks-dashboard, checks-dashboard-2, checks-dashboard-scripts, dashboard-e2e-1, dashboard-e2e-2, dashboard-e2e-3, dashboard-e2e-4, dashboard-e2e-5, dashboard-e2e-6, dashboard-e2e, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -524,15 +501,15 @@ jobs:
       # so a PR cannot weaken the script it is judged by (its job here is still the PR's: the ruleset
       # pins ci-summary to GitHub Actions, and the council status to the app). The first run that adds
       # the script has no copy at the base: it falls back to a second checkout of the head.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha || github.sha }}
       - name: Head copy (the base has no ci-summary.mjs yet)
         if: ${{ hashFiles('ops/scripts/ci-summary.mjs') == '' }}
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: head-copy
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       - name: No job failed and every expected job ran
@@ -563,9 +540,9 @@ jobs:
       ))
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: pnpm

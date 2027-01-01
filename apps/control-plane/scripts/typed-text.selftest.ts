@@ -616,7 +616,7 @@ test("a note is kept until the answer says it is saved; then the box is empty an
   assert.match(stored(), /Buy oats\./, "kept in the browser while it is on its way");
   assert.deepEqual([captureBox()!.value, captureBox()!.readOnly], ["Buy oats.", true]);
   await post.answer({ id: "inbox/a.md", title: "Buy oats." }, 201);
-  assert.equal(captureBox(), null, "the dialog closes");
+  assert.ok(captureBox() === null, "the dialog closes");
   assert.match(pageSays(), /Saved to Inbox/);
   assert.doesNotMatch(stored(), /oats/);
   await press("Open");
@@ -644,7 +644,7 @@ test("a note of which only the answer was lost counts as saved and is not offere
   await capture();
   await (await send("Errand: buy oats")).drop();
   await waiting("/api/inbox").answer({ notes: [{ ...note("Errand: buy oats"), title: "Errand" }], skipped: [] });
-  assert.equal(captureBox(), null);
+  assert.ok(captureBox() === null, "the dialog is closed");
   assert.match(pageSays(), /Saved to Inbox/);
   assert.doesNotMatch(stored(), /oats/);
   nothingSent();
@@ -673,7 +673,7 @@ test("while the Inbox can't be read, it says that it isn't known, and looks agai
   const post = waiting("/api/inbox");
   assert.equal(post.body.text, "Buy oats. And milk.");
   await post.answer({ id: "inbox/a.md", title: "Buy oats." }, 201);
-  assert.equal(captureBox(), null);
+  assert.ok(captureBox() === null, "the dialog is closed");
 });
 
 test("more words than the note that turns out to be saved are not called saved, and wait for another Save", async () => {
@@ -690,7 +690,7 @@ test("more words than the note that turns out to be saved are not called saved, 
   const post = waiting("/api/inbox");
   assert.equal(post.body.text, "Buy oats. And milk.");
   await post.answer({ id: "inbox/b.md", title: "Buy oats. And milk." }, 201);
-  assert.equal(captureBox(), null);
+  assert.ok(captureBox() === null, "the dialog is closed");
 });
 
 test("a note that nothing else keeps comes back into the box when the Inbox does not have it", async () => {
@@ -707,7 +707,7 @@ test("a note that turns out to be saved is not sent a second time", async () => 
   await waiting("/api/inbox").answer({ error: "no" }, 503);
   await press("Save");
   await waiting("/api/inbox").answer({ notes: [note("Buy oats.")], skipped: [] });
-  assert.equal(captureBox(), null);
+  assert.ok(captureBox() === null, "the dialog is closed");
   nothingSent();
 });
 
@@ -732,7 +732,7 @@ test("a failure that comes after the dialog was closed is said in a toast, and t
   await capture();
   const post = await send("Buy oats.");
   await act(() => document.querySelector<HTMLButtonElement>("#capture [data-part=actions] button")!.click());
-  assert.equal(captureBox(), null);
+  assert.ok(captureBox() === null, "the dialog is closed");
   await post.answer({ error: "note is too long" }, 400);
   assert.match(pageSays(), /Capture: note is too long\./);
   await reopen();
@@ -899,7 +899,7 @@ test("a comment is not put back as unsaved from a list that was read before it w
   await pressComment();
   await waiting("/api/tasks/record").answer(readTask("Paid on Friday."));
   assert.equal(field("Add a comment")!.value, "");
-  assert.equal(onItsWay(), null);
+  assert.ok(onItsWay() === null, "nothing is on its way");
   assert.equal(document.querySelectorAll(".dodd-task-comments > li").length, 1);
   assert.doesNotMatch(stored(), /Paid/);
 });
@@ -909,7 +909,7 @@ test("a comment that the next good reading does not have is typed text again", a
   await pressComment();
   await waiting("/api/tasks/record").answer(readTask());
   assert.equal(field("Add a comment")!.value, "Paid on Friday.");
-  assert.equal(onItsWay(), null);
+  assert.ok(onItsWay() === null, "nothing is on its way");
   assert.match(document.body.textContent!, /Your text is in the field again/);
 });
 
@@ -923,7 +923,7 @@ test("another tab does not decide from the list it had when the wait ran out, ho
   assert.equal(field("Add a comment")!.value, "");
   await waiting("/api/tasks/record").answer(readTask("Paid on Friday."));
   assert.equal(field("Add a comment")!.value, "");
-  assert.equal(onItsWay(), null);
+  assert.ok(onItsWay() === null, "nothing is on its way");
 });
 
 test("a task closed and opened again while a comment is on its way is not decided by a reading from before the answer was lost", async () => {
@@ -940,7 +940,7 @@ test("a task closed and opened again while a comment is on its way is not decide
   assert.equal(field("Add a comment")!.value, "And more.");
   await (await soonAsked("/api/tasks/record")).answer(readTask("Paid on Friday."));
   assert.equal(field("Add a comment")!.value, "And more.");
-  assert.equal(onItsWay(), null);
+  assert.ok(onItsWay() === null, "nothing is on its way");
 });
 
 test("a task opened again reads for itself when the answer is lost, with nothing pressed or typed", async () => {
@@ -955,7 +955,7 @@ test("a task opened again reads for itself when the answer is lost, with nothing
   await post.drop();
   await (await soonAsked("/api/tasks/record")).answer(readTask());
   assert.equal(field("Add a comment")!.value, "Paid on Friday.");
-  assert.equal(onItsWay(), null);
+  assert.ok(onItsWay() === null, "nothing is on its way");
   // It says so, also when the task is opened once more, until the text is sent or deleted.
   const said = /Not saved\. Your text is in the field again/;
   assert.match(document.body.textContent!, said);

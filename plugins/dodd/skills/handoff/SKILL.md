@@ -69,7 +69,7 @@ Scan the conversation and gather:
 
 ### 3. Write the Handoff Document
 
-Write it with the Dodd MCP tool `session_log_write` (`kind: "handoff"`) when it is available: it puts the file in the folder that already records this session, else in the session's home (its task's mission, its parent session's, or `content/missions/general/sessions/`), from any working folder. Otherwise save to `<parent>/sessions/YYYY-MM-DD-<slug>/handoff.md` (where `<parent>` is the mission folder, e.g. `content/missions/2026-04-03-email-sending-fix`, or `content/missions/general`):
+Write it with the Dodd MCP tool `session_log_write` (`kind: "handoff"`) when it is available: it puts the file in the folder that already records this session, else in the session's home (its task's mission, its parent session's, or `content/missions/general/sessions/`), from any working folder. When the tool is missing or doesn't answer, save the text to a file outside `content/` and run `dodd log write --kind handoff --file <file> [--task <id or key>] --ws <workspace>` (without `dodd` on the PATH: `node <core>/ops/scripts/dodd.mjs log write …`): the same rules, without the dashboard; a refusal says what to do. Only when that can't run either, save to `<parent>/sessions/YYYY-MM-DD-<slug>/handoff.md` (where `<parent>` is the mission folder, e.g. `content/missions/2026-04-03-email-sending-fix`, or `content/missions/general`):
 
 ```markdown
 ---

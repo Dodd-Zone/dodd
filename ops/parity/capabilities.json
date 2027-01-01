@@ -582,6 +582,12 @@
       "profile": "shared"
     },
     {
+      "id": "action:log",
+      "kind": "action",
+      "source": "ops/scripts/log-write.mjs",
+      "profile": "shared"
+    },
+    {
       "id": "action:logs",
       "kind": "action",
       "source": "ops/scripts/dodd.mjs",
@@ -1149,6 +1155,12 @@
       "profile": "shared"
     },
     {
+      "id": "mcp-tool:project_add",
+      "kind": "mcp-tool",
+      "source": "services/mcp/src/server.ts",
+      "profile": "shared"
+    },
+    {
       "id": "mcp-tool:project_context",
       "kind": "mcp-tool",
       "source": "services/mcp/src/project-context.ts",
@@ -1301,13 +1313,13 @@
     {
       "id": "skill:branch-protection-audit",
       "kind": "skill",
-      "source": "plugins/dodd/skills/branch-protection-audit/SKILL.md",
+      "source": "plugins/dodd-maintainer/skills/branch-protection-audit/SKILL.md",
       "profile": "agent-admin"
     },
     {
       "id": "skill:gha-quoting-audit",
       "kind": "skill",
-      "source": "plugins/dodd/skills/gha-quoting-audit/SKILL.md",
+      "source": "plugins/dodd-maintainer/skills/gha-quoting-audit/SKILL.md",
       "profile": "agent-admin"
     },
     {
@@ -1355,7 +1367,7 @@
     {
       "id": "skill:ship",
       "kind": "skill",
-      "source": "plugins/dodd/skills/ship/SKILL.md",
+      "source": "plugins/dodd-maintainer/skills/ship/SKILL.md",
       "profile": "skill-ship"
     },
     {
