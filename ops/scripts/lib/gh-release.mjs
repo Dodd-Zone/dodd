@@ -307,6 +307,7 @@ export function releaseStandLines({ result, repo, version, commit, resume, gh = 
   if (last.length && !lines.includes(withMacs)) lines.push(withMacs);
   lines.push(...last);
   if (macOnly && !again && !early.length && state !== 'ending') lines.push(`  - without the Mac: ${byHand('publish without Mac')}  (${final}; its text says so)`);
+  else if (macOnly && !again && early.length && state !== 'ending') lines.push('  - without the Mac: not offered now, as a run named above still goes and may publish without the files for Macs. When it has ended, run this again: it says then how to go on');
   lines.push(`  Then run this again; it goes on from here: ${resume}`);
   return lines;
 }
